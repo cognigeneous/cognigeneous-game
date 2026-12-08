@@ -234,7 +234,17 @@ export function makeCompound(state) {
   const shown = displayName(compound.name) + ", " + prettyFormula(compound.formula);
   if (correct) {
     state.compounds[compound.formula].correct += 1;
-    say(state, "Correct! " + shown + ".");
+    state.benchNote = "Correct! " + shown + ".";
+    if (!state.knownCompounds) state.knownCompounds = {};
+    const first = !state.knownCompounds[compound.formula];
+    state.knownCompounds[compound.formula] = true;
+    if (first) {
+      state.message = "New compound discovered: " + shown.replace(", ", " (") + ")";
+      state.burstT = 0.75;
+    } else {
+      state.message = state.benchNote;
+    }
+    state.messageT = MESSAGE_TIME;
   } else {
     state.compounds[compound.formula].mislabeled += 1;
     say(state, "MISLABELED. The correct name is " + shown + ".");

@@ -39,6 +39,7 @@ import {
   saveGame,
 } from "./market.js";
 import { adjustBench, makeCompound, moveBench, typeBench } from "./bench.js";
+import { moveTableFocus, openFocusedCard, tableClick } from "./table.js";
 import {
   generateWorld,
   getTile,
@@ -92,6 +93,13 @@ export function newRun() {
     benchBN: 1,
     benchName: "",
     benchNote: "",
+    knownCompounds: {},
+    burstT: 0,
+    tableOpen: false,
+    tableFocus: 0,
+    tableCard: null,
+    tableNote: "",
+    tableCells: null,
     dig: null,
     holdFullAt: -999,
     message: "Step right onto the gray rock. Hold Down or S to dig.",
@@ -366,6 +374,7 @@ function finishDig(state, tile) {
     if (first && info) {
       state.message = "Element identified: " + info.name + " (" + info.symbol + ")";
       state.messageT = MESSAGE_TIME;
+      state.burstT = 0.75;
     } else if (info && state.message.indexOf("Element identified") !== 0) {
       state.message = "Collected " + info.name + " (" + info.symbol + ")";
       state.messageT = MESSAGE_TIME;
@@ -642,6 +651,38 @@ function closeBench(state) {
   saveGame(state);
 }
 
+function openTable(state, keys) {
+  keys.left = false;
+  keys.right = false;
+  keys.up = false;
+  keys.down = false;
+  state.player.vx = 0;
+  state.player.vy = 0;
+  state.thrusting = false;
+  state.dig = null;
+  state.tableOpen = true;
+  state.tableCard = null;
+  state.tableNote = "";
+}
+
+function onTableKey(state, keys, name) {
+  if (name === "t") {
+    state.tableOpen = false;
+    state.tableCard = null;
+    return;
+  }
+  if (name === "escape") {
+    if (state.tableCard) state.tableCard = null;
+    else state.tableOpen = false;
+    return;
+  }
+  if (name === "arrowup") moveTableFocus(state, 0, -1);
+  else if (name === "arrowdown") moveTableFocus(state, 0, 1);
+  else if (name === "arrowleft") moveTableFocus(state, -1, 0);
+  else if (name === "arrowright") moveTableFocus(state, 1, 0);
+  else if (name === "enter") openFocusedCard(state);
+}
+
 function onBenchKey(state, e) {
   const name = e.key.toLowerCase();
   if (name === "escape") {
@@ -717,9 +758,22 @@ export function createGame() {
     ) {
       e.preventDefault();
     }
+    if (state.tableOpen) {
+      if (e.repeat) return;
+      onTableKey(state, keys, name);
+      return;
+    }
     if (state.benchOpen) {
+      if (name === "t" && state.benchRow !== 4) {
+        openTable(state, keys);
+        return;
+      }
       if (e.repeat && name !== "backspace") return;
       onBenchKey(state, e);
+      return;
+    }
+    if (name === "t" && !e.repeat) {
+      openTable(state, keys);
       return;
     }
     if (state.marketOpen) {
@@ -768,11 +822,15 @@ export function createGame() {
       return state;
     },
     update(dt) {
-      if (state.marketOpen || state.benchOpen) {
+      if (state.burstT > 0) state.burstT = Math.max(0, state.burstT - dt);
+      if (state.marketOpen || state.benchOpen || state.tableOpen) {
         if (state.messageT > 0) state.messageT -= dt;
         return;
       }
       step(state, keys, dt);
+    },
+    click(x, y) {
+      if (state.tableOpen) tableClick(state, x, y);
     },
   };
 }

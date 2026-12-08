@@ -65,6 +65,7 @@ export function captureSave(state) {
     },
     baseEnergy: state.baseEnergy,
     compounds: state.compounds || {},
+    knownCompounds: Object.assign({}, state.knownCompounds),
   };
 }
 
@@ -131,6 +132,19 @@ export function applySave(state, data, fillFuel) {
   else state.baseEnergy = Math.min(state.baseEnergyMax, energy);
   if (fillFuel) state.fuel = state.maxFuel;
   state.compounds = data.version >= 2 ? readCompounds(data.compounds) : {};
+  state.knownCompounds = data.version >= 2 ? readKnown(data.knownCompounds) : {};
+}
+
+function readKnown(raw) {
+  const out = {};
+  if (!raw) return out;
+  const keys = Array.isArray(raw) ? raw : Object.keys(raw);
+  for (let i = 0; i < keys.length; i++) {
+    const formula = keys[i];
+    const on = Array.isArray(raw) ? true : raw[formula];
+    if (on && compoundByFormula(formula)) out[formula] = true;
+  }
+  return out;
 }
 
 function readCompounds(raw) {
