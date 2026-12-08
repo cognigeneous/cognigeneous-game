@@ -1,0 +1,58 @@
+// Ionic compounds the R&D bench can make. Names are the accepted answers.
+export const COMPOUNDS = [
+  { formula: "LiF", name: "lithium fluoride", atoms: { Li: 1, F: 1 } },
+  { formula: "LiCl", name: "lithium chloride", atoms: { Li: 1, Cl: 1 } },
+  { formula: "LiBr", name: "lithium bromide", atoms: { Li: 1, Br: 1 } },
+  { formula: "LiI", name: "lithium iodide", atoms: { Li: 1, I: 1 } },
+  { formula: "Li2O", name: "lithium oxide", atoms: { Li: 2, O: 1 } },
+  { formula: "Li2S", name: "lithium sulfide", atoms: { Li: 2, S: 1 } },
+  { formula: "NaF", name: "sodium fluoride", atoms: { Na: 1, F: 1 } },
+  { formula: "NaCl", name: "sodium chloride", atoms: { Na: 1, Cl: 1 } },
+  { formula: "NaBr", name: "sodium bromide", atoms: { Na: 1, Br: 1 } },
+  { formula: "NaI", name: "sodium iodide", atoms: { Na: 1, I: 1 } },
+  { formula: "Na2O", name: "sodium oxide", atoms: { Na: 2, O: 1 } },
+  { formula: "Na2S", name: "sodium sulfide", atoms: { Na: 2, S: 1 } },
+  { formula: "KF", name: "potassium fluoride", atoms: { K: 1, F: 1 } },
+  { formula: "KCl", name: "potassium chloride", atoms: { K: 1, Cl: 1 } },
+  { formula: "KBr", name: "potassium bromide", atoms: { K: 1, Br: 1 } },
+  { formula: "KI", name: "potassium iodide", atoms: { K: 1, I: 1 } },
+  { formula: "K2O", name: "potassium oxide", atoms: { K: 2, O: 1 } },
+  { formula: "K2S", name: "potassium sulfide", atoms: { K: 2, S: 1 } },
+  { formula: "AgF", name: "silver fluoride", atoms: { Ag: 1, F: 1 } },
+  { formula: "AgCl", name: "silver chloride", atoms: { Ag: 1, Cl: 1 } },
+  { formula: "AgBr", name: "silver bromide", atoms: { Ag: 1, Br: 1 } },
+  { formula: "AgI", name: "silver iodide", atoms: { Ag: 1, I: 1 } },
+  { formula: "Ag2O", name: "silver oxide", atoms: { Ag: 2, O: 1 } },
+  { formula: "Ag2S", name: "silver sulfide", atoms: { Ag: 2, S: 1 } },
+  { formula: "MgF2", name: "magnesium fluoride", atoms: { Mg: 1, F: 2 } },
+  { formula: "MgCl2", name: "magnesium chloride", atoms: { Mg: 1, Cl: 2 } },
+  { formula: "MgBr2", name: "magnesium bromide", atoms: { Mg: 1, Br: 2 } },
+  { formula: "MgI2", name: "magnesium iodide", atoms: { Mg: 1, I: 2 } },
+  { formula: "MgO", name: "magnesium oxide", atoms: { Mg: 1, O: 1 } },
+  { formula: "MgS", name: "magnesium sulfide", atoms: { Mg: 1, S: 1 } },
+  { formula: "CaF2", name: "calcium fluoride", atoms: { Ca: 1, F: 2 } },
+  { formula: "CaCl2", name: "calcium chloride", atoms: { Ca: 1, Cl: 2 } },
+  { formula: "CaBr2", name: "calcium bromide", atoms: { Ca: 1, Br: 2 } },
+  { formula: "CaI2", name: "calcium iodide", atoms: { Ca: 1, I: 2 } },
+  { formula: "CaO", name: "calcium oxide", atoms: { Ca: 1, O: 1 } },
+  { formula: "CaS", name: "calcium sulfide", atoms: { Ca: 1, S: 1 } },
+  { formula: "ZnF2", name: "zinc fluoride", atoms: { Zn: 1, F: 2 } },
+  { formula: "ZnCl2", name: "zinc chloride", atoms: { Zn: 1, Cl: 2 } },
+  { formula: "ZnBr2", name: "zinc bromide", atoms: { Zn: 1, Br: 2 } },
+  { formula: "ZnI2", name: "zinc iodide", atoms: { Zn: 1, I: 2 } },
+  { formula: "ZnO", name: "zinc oxide", atoms: { Zn: 1, O: 1 } },
+  { formula: "ZnS", name: "zinc sulfide", atoms: { Zn: 1, S: 1 } },
+  { formula: "AlF3", name: "aluminum fluoride", atoms: { Al: 1, F: 3 } },
+  { formula: "AlCl3", name: "aluminum chloride", atoms: { Al: 1, Cl: 3 } },
+  { formula: "AlBr3", name: "aluminum bromide", atoms: { Al: 1, Br: 3 } },
+  { formula: "AlI3", name: "aluminum iodide", atoms: { Al: 1, I: 3 } },
+  { formula: "Al2O3", name: "aluminum oxide", atoms: { Al: 2, O: 3 } },
+  { formula: "Al2S3", name: "aluminum sulfide", atoms: { Al: 2, S: 3 } },
+];
+
+export function compoundByFormula(formula) {
+  for (let i = 0; i < COMPOUNDS.length; i++) {
+    if (COMPOUNDS[i].formula === formula) return COMPOUNDS[i];
+  }
+  return null;
+}

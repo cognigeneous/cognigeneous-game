@@ -27,6 +27,7 @@ import {
 } from "./config.js";
 import { holdMass, listHeld } from "./data/elements.js";
 import { marketRows } from "./market.js";
+import { benchLines, chargeSummary } from "./bench.js";
 
 function setFont(ctx, size, bold) {
   ctx.font = (bold ? "bold " : "") + size + "px " + FONT;
@@ -541,7 +542,7 @@ function drawHud(ctx, state, viewW, cssH, hudW) {
   ctx.fillText("Map seed " + state.world.seed, left, y);
   y += HUD_LINE;
 
-  const hints = ["Arrows or WASD. Up thrusts.", "Dig on ground. M market. R."];
+  const hints = ["Arrows or WASD. Up thrusts.", "M market. B bench. R."];
   const hintTop = cssH - 12 - hints.length * HUD_LINE;
 
   const fuelN = state.fuel <= 0 ? 0 : Math.ceil(state.fuel - 1e-6);
@@ -660,6 +661,7 @@ export function draw(ctx, cssW, cssH, dpr, state) {
 
   drawHud(ctx, state, viewW, cssH, hudW);
   if (state.marketOpen) drawMarket(ctx, cssW, cssH, state);
+  if (state.benchOpen) drawBench(ctx, cssW, cssH, state);
 }
 
 function drawMarket(ctx, cssW, cssH, state) {
@@ -740,4 +742,62 @@ function drawMarket(ctx, cssW, cssH, state) {
     }
     ctx.fillText(label, x + 24, ry);
   }
+}
+
+function drawBench(ctx, cssW, cssH, state) {
+  ctx.fillStyle = "rgba(12, 18, 32, 0.78)";
+  ctx.fillRect(0, 0, cssW, cssH);
+  const margin = 36;
+  const panelW = Math.min(980, Math.max(320, cssW - margin * 2));
+  const lines = benchLines(state);
+  const panelH = Math.min(cssH - margin * 2, 18 + MARKET_TITLE + 16 + MARKET_LINE * (lines.length + 5) + 36);
+  const x = Math.round((cssW - panelW) / 2);
+  const y = Math.round((cssH - panelH) / 2);
+  ctx.fillStyle = COLOR.hud;
+  ctx.fillRect(x, y, panelW, panelH);
+  ctx.strokeStyle = COLOR.hudLine;
+  ctx.lineWidth = 4;
+  ctx.strokeRect(x + 2, y + 2, panelW - 4, panelH - 4);
+
+  let ty = y + 18;
+  setFont(ctx, MARKET_TITLE, true);
+  ctx.fillStyle = "#ffffff";
+  ctx.textAlign = "left";
+  ctx.fillText("R&D bench", x + 24, ty);
+  ty += MARKET_TITLE + 10;
+
+  setFont(ctx, MARKET_FONT, true);
+  ctx.fillStyle = "#ffffff";
+  ctx.fillText(chargeSummary(state), x + 24, ty);
+  ty += MARKET_LINE;
+  if (state.benchNote) {
+    ctx.fillStyle = COLOR.hudLine;
+    ctx.fillRect(x + 16, ty - 4, panelW - 32, MARKET_LINE);
+    ctx.fillStyle = "#111111";
+    ctx.fillText(state.benchNote, x + 24, ty);
+    ty += MARKET_LINE;
+  }
+  ty += 8;
+
+  for (let i = 0; i < lines.length; i++) {
+    const selected = i === state.benchRow;
+    const label = selected ? "Selected. " + lines[i] : lines[i];
+    if (selected) {
+      ctx.fillStyle = COLOR.hudLine;
+      ctx.fillRect(x + 16, ty - 2, panelW - 32, MARKET_LINE - 2);
+      ctx.fillStyle = "#111111";
+    } else {
+      ctx.fillStyle = "#ffffff";
+    }
+    setFont(ctx, MARKET_FONT, true);
+    ctx.fillText(label, x + 24, ty);
+    ty += MARKET_LINE;
+  }
+
+  ty += 8;
+  setFont(ctx, MARKET_FONT, true);
+  ctx.fillStyle = "#ffffff";
+  ctx.fillText("Up or Down moves. Left or Right changes the ion or count.", x + 24, ty);
+  ty += MARKET_LINE;
+  ctx.fillText("Type the name, then Enter. Esc closes.", x + 24, ty);
 }
