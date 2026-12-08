@@ -37,6 +37,13 @@ function resize() {
 window.addEventListener("resize", resize);
 resize();
 
+canvas.addEventListener("click", function (e) {
+  const rect = canvas.getBoundingClientRect();
+  const x = ((e.clientX - rect.left) * cssW) / rect.width;
+  const y = ((e.clientY - rect.top) * cssH) / rect.height;
+  game.click(x, y);
+});
+
 function countKey(counts, discovered) {
   return listHeld(counts)
     .map(function (row) {

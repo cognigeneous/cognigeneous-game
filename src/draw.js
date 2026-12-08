@@ -27,6 +27,9 @@ import {
 } from "./config.js";
 import { holdMass, listHeld } from "./data/elements.js";
 import { marketRows } from "./market.js";
+import { benchLines, chargeSummary } from "./bench.js";
+import { ELEMENT_CARDS } from "./data/elementCards.js";
+import { layoutTable } from "./table.js";
 
 function setFont(ctx, size, bold) {
   ctx.font = (bold ? "bold " : "") + size + "px " + FONT;
@@ -438,6 +441,7 @@ function drawToast(ctx, state, viewW, viewH) {
   if (state.status === "stranded" || state.messageT <= 0 || !state.message) return;
   const strong =
     state.message.indexOf("Element identified") === 0 ||
+    state.message.indexOf("New compound discovered") === 0 ||
     state.message.indexOf("Delivered") === 0 ||
     state.message.indexOf("Silicate block") === 0;
   const size = strong ? TOAST_FONT_STRONG : TOAST_FONT;
@@ -455,6 +459,38 @@ function drawToast(ctx, state, viewW, viewH) {
   ctx.fillStyle = "#ffffff";
   ctx.textAlign = "center";
   ctx.fillText(state.message, Math.round(viewW / 2), by + 12);
+  if (state.burstT > 0) drawBurst(ctx, state, bx, by, width, height);
+}
+
+const BURST_COLORS = ["#E69F00", "#56B4E9", "#009E73", "#F0E442", "#0072B2", "#D55E00", "#CC79A7"];
+
+function drawBurst(ctx, state, bx, by, width, height) {
+  const cx = bx + width / 2;
+  const cy = by + height / 2;
+  if (!extraMotion()) {
+    ctx.strokeStyle = COLOR.hudLine;
+    ctx.lineWidth = 4;
+    ctx.strokeRect(bx - 8, by - 8, width + 16, height + 16);
+    return;
+  }
+  const t = 1 - state.burstT / 0.75;
+  ctx.save();
+  for (let i = 0; i < 16; i++) {
+    const ang = (Math.PI * 2 * i) / 16;
+    const reach = 16 + t * 64;
+    const x2 = cx + Math.cos(ang) * reach;
+    const y2 = cy + Math.sin(ang) * reach * 0.72;
+    ctx.globalAlpha = Math.max(0, 1 - t);
+    ctx.strokeStyle = BURST_COLORS[i % BURST_COLORS.length];
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(ang) * 12, cy + Math.sin(ang) * 10);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+    ctx.fillStyle = BURST_COLORS[i % BURST_COLORS.length];
+    ctx.fillRect(x2 - 3, y2 - 3, 6, 6);
+  }
+  ctx.restore();
 }
 
 function drawStranded(ctx, viewW, viewH) {
@@ -541,7 +577,7 @@ function drawHud(ctx, state, viewW, cssH, hudW) {
   ctx.fillText("Map seed " + state.world.seed, left, y);
   y += HUD_LINE;
 
-  const hints = ["Arrows or WASD. Up thrusts.", "Dig on ground. M market. R."];
+  const hints = ["Arrows or WASD. Up thrusts.", "M market. B bench. T table."];
   const hintTop = cssH - 12 - hints.length * HUD_LINE;
 
   const fuelN = state.fuel <= 0 ? 0 : Math.ceil(state.fuel - 1e-6);
@@ -660,6 +696,8 @@ export function draw(ctx, cssW, cssH, dpr, state) {
 
   drawHud(ctx, state, viewW, cssH, hudW);
   if (state.marketOpen) drawMarket(ctx, cssW, cssH, state);
+  if (state.benchOpen) drawBench(ctx, cssW, cssH, state);
+  if (state.tableOpen) drawTable(ctx, cssW, cssH, state);
 }
 
 function drawMarket(ctx, cssW, cssH, state) {
@@ -740,4 +778,188 @@ function drawMarket(ctx, cssW, cssH, state) {
     }
     ctx.fillText(label, x + 24, ry);
   }
+}
+
+function drawBench(ctx, cssW, cssH, state) {
+  ctx.fillStyle = "rgba(12, 18, 32, 0.78)";
+  ctx.fillRect(0, 0, cssW, cssH);
+  const margin = 36;
+  const panelW = Math.min(980, Math.max(320, cssW - margin * 2));
+  const lines = benchLines(state);
+  const panelH = Math.min(cssH - margin * 2, 18 + MARKET_TITLE + 16 + MARKET_LINE * (lines.length + 5) + 36);
+  const x = Math.round((cssW - panelW) / 2);
+  const y = Math.round((cssH - panelH) / 2);
+  ctx.fillStyle = COLOR.hud;
+  ctx.fillRect(x, y, panelW, panelH);
+  ctx.strokeStyle = COLOR.hudLine;
+  ctx.lineWidth = 4;
+  ctx.strokeRect(x + 2, y + 2, panelW - 4, panelH - 4);
+
+  let ty = y + 18;
+  setFont(ctx, MARKET_TITLE, true);
+  ctx.fillStyle = "#ffffff";
+  ctx.textAlign = "left";
+  ctx.fillText("R&D bench", x + 24, ty);
+  ty += MARKET_TITLE + 10;
+
+  setFont(ctx, MARKET_FONT, true);
+  ctx.fillStyle = "#ffffff";
+  ctx.fillText(chargeSummary(state), x + 24, ty);
+  ty += MARKET_LINE;
+  if (state.benchNote) {
+    ctx.fillStyle = COLOR.hudLine;
+    ctx.fillRect(x + 16, ty - 4, panelW - 32, MARKET_LINE);
+    ctx.fillStyle = "#111111";
+    ctx.fillText(state.benchNote, x + 24, ty);
+    ty += MARKET_LINE;
+  }
+  ty += 8;
+
+  for (let i = 0; i < lines.length; i++) {
+    const selected = i === state.benchRow;
+    const label = selected ? "Selected. " + lines[i] : lines[i];
+    if (selected) {
+      ctx.fillStyle = COLOR.hudLine;
+      ctx.fillRect(x + 16, ty - 2, panelW - 32, MARKET_LINE - 2);
+      ctx.fillStyle = "#111111";
+    } else {
+      ctx.fillStyle = "#ffffff";
+    }
+    setFont(ctx, MARKET_FONT, true);
+    ctx.fillText(label, x + 24, ty);
+    ty += MARKET_LINE;
+  }
+
+  ty += 8;
+  setFont(ctx, MARKET_FONT, true);
+  ctx.fillStyle = "#ffffff";
+  ctx.fillText("Up or Down moves. Left or Right changes the ion or count.", x + 24, ty);
+  ty += MARKET_LINE;
+  ctx.fillText("Type the name, then Enter. Esc closes.", x + 24, ty);
+}
+
+function wrapLines(ctx, text, maxW) {
+  const words = String(text).split(" ");
+  const lines = [];
+  let line = "";
+  for (let i = 0; i < words.length; i++) {
+    const next = line ? line + " " + words[i] : words[i];
+    if (line && ctx.measureText(next).width > maxW) {
+      lines.push(line);
+      line = words[i];
+    } else {
+      line = next;
+    }
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+function drawWrapped(ctx, text, x, y, maxW, size, color) {
+  setFont(ctx, size, false);
+  ctx.fillStyle = color;
+  const lines = wrapLines(ctx, text, maxW);
+  for (let i = 0; i < lines.length; i++) {
+    ctx.fillText(lines[i], x, y);
+    y += size + 6;
+  }
+  return y;
+}
+
+function drawTable(ctx, cssW, cssH, state) {
+  const cells = layoutTable(cssW, cssH);
+  state.tableCells = cells;
+  ctx.fillStyle = "rgba(12, 18, 32, 0.92)";
+  ctx.fillRect(0, 0, cssW, cssH);
+  setFont(ctx, 20, true);
+  ctx.fillStyle = "#ffffff";
+  ctx.textAlign = "left";
+  const title = "Periodic table";
+  ctx.fillText(title, 16, 4);
+  if (state.tableNote) {
+    ctx.fillStyle = COLOR.hudLine;
+    ctx.fillText(state.tableNote, 16 + ctx.measureText(title).width + 16, 4);
+  }
+
+  for (let i = 0; i < cells.length; i++) {
+    const cell = cells[i];
+    const known = !!(state.discovered && state.discovered[cell.symbol]);
+    const style = known ? ORE_STYLE[cell.symbol] || { fill: "#0072B2", ink: "#ffffff" } : null;
+    ctx.fillStyle = known ? style.fill : "#3a3a3a";
+    ctx.fillRect(cell.x, cell.y, cell.w, cell.h);
+    if (i === state.tableFocus) {
+      ctx.strokeStyle = COLOR.hudLine;
+      ctx.lineWidth = 3;
+      ctx.strokeRect(cell.x + 1, cell.y + 1, cell.w - 2, cell.h - 2);
+    }
+    const ink = known ? style.ink : "#e6e6e6";
+    ctx.fillStyle = ink;
+    const symSize = cell.h >= 40 ? 18 : 14;
+    setFont(ctx, symSize, true);
+    ctx.textAlign = "center";
+    ctx.fillText(known ? cell.symbol : "?", cell.x + cell.w / 2, cell.y + Math.max(2, (cell.h - symSize) / 2 - 2));
+    if (known) {
+      setFont(ctx, 11, true);
+      ctx.textAlign = "left";
+      ctx.fillStyle = ink;
+      ctx.fillText(String(cell.z), cell.x + 2, cell.y + 1);
+    }
+  }
+
+  if (state.tableCard) drawElementCard(ctx, cssW, cssH, ELEMENT_CARDS[state.tableCard]);
+}
+
+function drawElementCard(ctx, cssW, cssH, card) {
+  if (!card) return;
+  const cw = Math.min(920, cssW - 24);
+  const ch = Math.min(460, cssH - 24);
+  const x = Math.round((cssW - cw) / 2);
+  const y = Math.round((cssH - ch) / 2);
+  ctx.fillStyle = COLOR.hud;
+  ctx.fillRect(x, y, cw, ch);
+  ctx.strokeStyle = COLOR.hudLine;
+  ctx.lineWidth = 4;
+  ctx.strokeRect(x + 2, y + 2, cw - 4, ch - 4);
+
+  const tileW = Math.min(250, cw * 0.34);
+  const tileH = Math.min(300, ch - 36);
+  const tx = x + 18;
+  const ty = y + 18;
+  const style = ORE_STYLE[card.symbol] || { fill: "#0072B2", ink: "#ffffff" };
+  ctx.fillStyle = style.fill;
+  ctx.fillRect(tx, ty, tileW, tileH);
+  ctx.fillStyle = style.ink;
+  setFont(ctx, 16, true);
+  ctx.textAlign = "left";
+  ctx.fillText(card.mass, tx + 8, ty + 8);
+  ctx.textAlign = "right";
+  ctx.fillText(card.oxidation, tx + tileW - 8, ty + 8);
+  setFont(ctx, 64, true);
+  ctx.textAlign = "center";
+  ctx.fillStyle = style.ink;
+  ctx.fillText(card.symbol, tx + tileW / 2, ty + tileH / 2 - 52);
+  setFont(ctx, 22, true);
+  ctx.textAlign = "center";
+  ctx.fillStyle = style.ink;
+  ctx.fillText(card.name, tx + tileW / 2, ty + tileH / 2 + 20);
+  setFont(ctx, 18, true);
+  ctx.textAlign = "left";
+  ctx.fillStyle = style.ink;
+  ctx.fillText(String(card.z), tx + 8, ty + tileH - 28);
+
+  const textX = tx + tileW + 20;
+  const textW = cw - (textX - x) - 18;
+  let cy = y + 18;
+  setFont(ctx, 22, true);
+  ctx.fillStyle = "#ffffff";
+  ctx.textAlign = "left";
+  ctx.fillText("At STP", textX, cy);
+  cy += 28;
+  cy = drawWrapped(ctx, card.stp, textX, cy, textW, 18, "#ffffff");
+  cy += 12;
+  setFont(ctx, 22, true);
+  ctx.fillStyle = "#ffffff";
+  ctx.fillText("Why it matters", textX, cy);
+  cy += 28;
+  drawWrapped(ctx, card.matters, textX, cy, textW, 18, "#ffffff");
 }

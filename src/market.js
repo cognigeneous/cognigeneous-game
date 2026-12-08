@@ -9,6 +9,8 @@ import {
   SILICATE_PER_BLOCK,
   SOLAR_RANKS,
 } from "./config.js";
+import { compoundByFormula } from "./data/compounds.js";
+import { displayName, prettyFormula, unitPrice } from "./bench.js";
 import { ELEMENTS, elementBySymbol, listHeld } from "./data/elements.js";
 
 function say(state, text) {
@@ -62,6 +64,8 @@ export function captureSave(state) {
       solar: state.upgrades.solar,
     },
     baseEnergy: state.baseEnergy,
+    compounds: state.compounds || {},
+    knownCompounds: Object.assign({}, state.knownCompounds),
   };
 }
 
@@ -86,7 +90,7 @@ export function loadSave() {
     const raw = localStorage.getItem(SAVE_KEY);
     if (!raw) return null;
     const data = JSON.parse(raw);
-    if (!data || data.version !== SAVE_VERSION) return null;
+    if (!data || (data.version !== 1 && data.version !== SAVE_VERSION)) return null;
     return data;
   } catch (err) {
     return null;
@@ -127,6 +131,39 @@ export function applySave(state, data, fillFuel) {
   if (!isFinite(energy) || energy < 0) state.baseEnergy = state.baseEnergyMax;
   else state.baseEnergy = Math.min(state.baseEnergyMax, energy);
   if (fillFuel) state.fuel = state.maxFuel;
+  state.compounds = data.version >= 2 ? readCompounds(data.compounds) : {};
+  state.knownCompounds = data.version >= 2 ? readKnown(data.knownCompounds) : {};
+}
+
+function readKnown(raw) {
+  const out = {};
+  if (!raw) return out;
+  const keys = Array.isArray(raw) ? raw : Object.keys(raw);
+  for (let i = 0; i < keys.length; i++) {
+    const formula = keys[i];
+    const on = Array.isArray(raw) ? true : raw[formula];
+    if (on && compoundByFormula(formula)) out[formula] = true;
+  }
+  return out;
+}
+
+function readCompounds(raw) {
+  const out = {};
+  if (!raw || typeof raw !== "object") return out;
+  const formulas = Object.keys(raw);
+  for (let i = 0; i < formulas.length; i++) {
+    const formula = formulas[i];
+    if (!compoundByFormula(formula)) continue;
+    const pile = raw[formula] || {};
+    const correct = Math.floor(Number(pile.correct));
+    const mislabeled = Math.floor(Number(pile.mislabeled));
+    const kept = {
+      correct: isFinite(correct) && correct > 0 ? correct : 0,
+      mislabeled: isFinite(mislabeled) && mislabeled > 0 ? mislabeled : 0,
+    };
+    if (kept.correct || kept.mislabeled) out[formula] = kept;
+  }
+  return out;
 }
 
 function oreCredits(symbol, count) {
@@ -211,6 +248,35 @@ export function marketRows(state) {
         " credits",
     });
   }
+  const formulas = Object.keys(state.compounds || {});
+  for (let i = 0; i < formulas.length; i++) {
+    const formula = formulas[i];
+    const compound = compoundByFormula(formula);
+    const pile = state.compounds[formula];
+    if (!compound || !pile) continue;
+    if (pile.correct > 0) {
+      const each = unitPrice(compound, true);
+      rows.push({
+        action: "sell-compound",
+        formula: formula,
+        correct: true,
+        label:
+          "Sell " + displayName(compound.name) + " (" + prettyFormula(formula) +
+          "), correct, " + pile.correct + " at " + each + " credits",
+      });
+    }
+    if (pile.mislabeled > 0) {
+      const each = unitPrice(compound, false);
+      rows.push({
+        action: "sell-compound",
+        formula: formula,
+        correct: false,
+        label:
+          "Sell " + displayName(compound.name) + " (" + prettyFormula(formula) +
+          "), MISLABELED, " + pile.mislabeled + " at " + each + " credits",
+      });
+    }
+  }
   rows.push({
     action: "upgrade",
     upgrade: "fuel",
@@ -290,6 +356,22 @@ function sellOre(state, symbol) {
   saveGame(state);
 }
 
+function sellCompound(state, formula, correct) {
+  const compound = compoundByFormula(formula);
+  const pile = state.compounds && state.compounds[formula];
+  const key = correct ? "correct" : "mislabeled";
+  const count = pile ? pile[key] : 0;
+  if (!compound || count < 1) {
+    say(state, "Nothing to sell");
+    return;
+  }
+  const credits = unitPrice(compound, correct) * count;
+  pile[key] = 0;
+  state.credits += credits;
+  say(state, "Sold " + count + " " + displayName(compound.name) + " for " + credits + " credits");
+  saveGame(state);
+}
+
 function buyUpgrade(state, upgrade) {
   let ranks = FUEL_CELL_RANKS;
   let level = state.upgrades.fuelCell;
@@ -344,6 +426,7 @@ export function activateMarket(state) {
   if (row.action === "sell-all") sellAll(state);
   else if (row.action === "sell-silicate") sellSilicate(state);
   else if (row.action === "sell-ore") sellOre(state, row.symbol);
+  else if (row.action === "sell-compound") sellCompound(state, row.formula, row.correct);
   else if (row.action === "upgrade") buyUpgrade(state, row.upgrade);
   else if (row.action === "new-game") {
     state.marketConfirm = true;

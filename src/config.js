@@ -65,8 +65,7 @@ export const MARKET_PRICES = {
   I: 40,
 };
 
-// Common ion charges for a later R&D bench. Not used in play yet.
-// Fe is null because that charge varies.
+// Common ion charges. The R&D bench uses these. Fe is null because it varies.
 export const ION_CHARGE = {
   Al: 3,
   Fe: null,
@@ -107,7 +106,7 @@ export const SOLAR_RANKS = [
   { cost: 500, rate: 2.5 },
 ];
 
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 export const SAVE_KEY = "assay-pod-save";
 
 export const MARKET_TITLE = 28;

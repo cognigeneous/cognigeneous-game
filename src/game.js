@@ -38,6 +38,8 @@ import {
   moveCursor,
   saveGame,
 } from "./market.js";
+import { adjustBench, makeCompound, moveBench, typeBench } from "./bench.js";
+import { moveTableFocus, openFocusedCard, tableClick } from "./table.js";
 import {
   generateWorld,
   getTile,
@@ -82,6 +84,22 @@ export function newRun() {
     marketCursor: 0,
     marketConfirm: false,
     marketNote: "",
+    compounds: {},
+    benchOpen: false,
+    benchRow: 0,
+    benchA: 0,
+    benchB: 0,
+    benchAN: 1,
+    benchBN: 1,
+    benchName: "",
+    benchNote: "",
+    knownCompounds: {},
+    burstT: 0,
+    tableOpen: false,
+    tableFocus: 0,
+    tableCard: null,
+    tableNote: "",
+    tableCells: null,
     dig: null,
     holdFullAt: -999,
     message: "Step right onto the gray rock. Hold Down or S to dig.",
@@ -356,6 +374,7 @@ function finishDig(state, tile) {
     if (first && info) {
       state.message = "Element identified: " + info.name + " (" + info.symbol + ")";
       state.messageT = MESSAGE_TIME;
+      state.burstT = 0.75;
     } else if (info && state.message.indexOf("Element identified") !== 0) {
       state.message = "Collected " + info.name + " (" + info.symbol + ")";
       state.messageT = MESSAGE_TIME;
@@ -559,7 +578,7 @@ export function step(state, keys, dt) {
   if (docked && !state.wasDocked) {
     saveGame(state);
     if (formed > 0) note(state, "Silicate block formed!");
-    else note(state, "Docked. Press M or Enter for the market.");
+    else note(state, "Docked. M or Enter: market. B: bench.");
   } else if (formed > 0) {
     note(state, "Silicate block formed!");
   }
@@ -613,6 +632,86 @@ function closeMarket(state) {
   saveGame(state);
 }
 
+function openBench(state, keys) {
+  keys.left = false;
+  keys.right = false;
+  keys.up = false;
+  keys.down = false;
+  state.player.vx = 0;
+  state.player.vy = 0;
+  state.thrusting = false;
+  state.dig = null;
+  state.benchOpen = true;
+  state.benchRow = 0;
+  state.benchNote = "";
+}
+
+function closeBench(state) {
+  state.benchOpen = false;
+  saveGame(state);
+}
+
+function openTable(state, keys) {
+  keys.left = false;
+  keys.right = false;
+  keys.up = false;
+  keys.down = false;
+  state.player.vx = 0;
+  state.player.vy = 0;
+  state.thrusting = false;
+  state.dig = null;
+  state.tableOpen = true;
+  state.tableCard = null;
+  state.tableNote = "";
+}
+
+function onTableKey(state, keys, name) {
+  if (name === "t") {
+    state.tableOpen = false;
+    state.tableCard = null;
+    return;
+  }
+  if (name === "escape") {
+    if (state.tableCard) state.tableCard = null;
+    else state.tableOpen = false;
+    return;
+  }
+  if (name === "arrowup") moveTableFocus(state, 0, -1);
+  else if (name === "arrowdown") moveTableFocus(state, 0, 1);
+  else if (name === "arrowleft") moveTableFocus(state, -1, 0);
+  else if (name === "arrowright") moveTableFocus(state, 1, 0);
+  else if (name === "enter") openFocusedCard(state);
+}
+
+function onBenchKey(state, e) {
+  const name = e.key.toLowerCase();
+  if (name === "escape") {
+    closeBench(state);
+    return;
+  }
+  if (name === "arrowup") {
+    moveBench(state, -1);
+    return;
+  }
+  if (name === "arrowdown") {
+    moveBench(state, 1);
+    return;
+  }
+  if (name === "arrowleft") {
+    adjustBench(state, -1);
+    return;
+  }
+  if (name === "arrowright") {
+    adjustBench(state, 1);
+    return;
+  }
+  if (name === "enter") {
+    if (makeCompound(state)) saveGame(state);
+    return;
+  }
+  typeBench(state, name);
+}
+
 function onMarketKey(state, name) {
   if (name === "escape") {
     if (state.marketConfirm) {
@@ -659,6 +758,24 @@ export function createGame() {
     ) {
       e.preventDefault();
     }
+    if (state.tableOpen) {
+      if (e.repeat) return;
+      onTableKey(state, keys, name);
+      return;
+    }
+    if (state.benchOpen) {
+      if (name === "t" && state.benchRow !== 4) {
+        openTable(state, keys);
+        return;
+      }
+      if (e.repeat && name !== "backspace") return;
+      onBenchKey(state, e);
+      return;
+    }
+    if (name === "t" && !e.repeat) {
+      openTable(state, keys);
+      return;
+    }
     if (state.marketOpen) {
       if (e.repeat) return;
       const result = onMarketKey(state, name);
@@ -675,12 +792,13 @@ export function createGame() {
       return;
     }
     if (
-      (name === "m" || name === "enter") &&
       !e.repeat &&
       state.status === "playing" &&
-      state.docked
+      state.docked &&
+      (name === "m" || name === "enter" || name === "b")
     ) {
-      openMarket(state, keys);
+      if (name === "b") openBench(state, keys);
+      else openMarket(state, keys);
       return;
     }
     setKey(keys, name, true);
@@ -704,11 +822,15 @@ export function createGame() {
       return state;
     },
     update(dt) {
-      if (state.marketOpen) {
+      if (state.burstT > 0) state.burstT = Math.max(0, state.burstT - dt);
+      if (state.marketOpen || state.benchOpen || state.tableOpen) {
         if (state.messageT > 0) state.messageT -= dt;
         return;
       }
       step(state, keys, dt);
+    },
+    click(x, y) {
+      if (state.tableOpen) tableClick(state, x, y);
     },
   };
 }
