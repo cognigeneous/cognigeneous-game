@@ -1,7 +1,10 @@
 // Base market: sell a haul, buy three upgrades, and keep a small save.
 import {
   BASE_STORAGE_RANKS,
+  DRILL_RANKS,
   FUEL_CELL_RANKS,
+  HULL_MAX,
+  SHIELD_RANKS,
   MARKET_PRICES,
   MESSAGE_TIME,
   SAVE_KEY,
@@ -62,8 +65,12 @@ export function captureSave(state) {
       fuelCell: state.upgrades.fuelCell,
       baseStorage: state.upgrades.baseStorage,
       solar: state.upgrades.solar,
+      drill: state.upgrades.drill || 0,
+      shield: state.upgrades.shield || 0,
     },
     baseEnergy: state.baseEnergy,
+    hull: state.hull,
+    hints: state.hints || {},
     compounds: state.compounds || {},
     knownCompounds: Object.assign({}, state.knownCompounds),
   };
@@ -125,7 +132,13 @@ export function applySave(state, data, fillFuel) {
     fuelCell: readRank(upgrades.fuelCell, FUEL_CELL_RANKS),
     baseStorage: readRank(upgrades.baseStorage, BASE_STORAGE_RANKS),
     solar: readRank(upgrades.solar, SOLAR_RANKS),
+    drill: readRank(upgrades.drill, DRILL_RANKS),
+    shield: readRank(upgrades.shield, SHIELD_RANKS),
   };
+  const hull = Number(data.hull);
+  state.hull = data.hull == null || !isFinite(hull) ? HULL_MAX : Math.max(0, Math.min(HULL_MAX, hull));
+  const hints = data.hints || {};
+  state.hints = { basalt: !!hints.basalt, nickel: !!hints.nickel, magma: !!hints.magma };
   applyRanks(state);
   const energy = Number(data.baseEnergy);
   if (!isFinite(energy) || energy < 0) state.baseEnergy = state.baseEnergyMax;
@@ -292,6 +305,23 @@ export function marketRows(state) {
     upgrade: "solar",
     label: upgradeLabel("Solar rate", SOLAR_RANKS, state.upgrades.solar, "per second", "rate"),
   });
+  rows.push({
+    action: "upgrade",
+    upgrade: "drill",
+    label: upgradeLabel("Drill bit", DRILL_RANKS, state.upgrades.drill || 0, "", "note"),
+  });
+  rows.push({
+    action: "upgrade",
+    upgrade: "shield",
+    label: upgradeLabel("Shield", SHIELD_RANKS, state.upgrades.shield || 0, "", "note"),
+  });
+  const missing = Math.max(0, HULL_MAX - Math.ceil(state.hull || 0));
+  if (missing > 0) {
+    rows.push({
+      action: "repair",
+      label: "Repair hull, " + missing + " points, " + missing + " credits",
+    });
+  }
   if (state.marketConfirm) {
     rows.push({ action: "confirm-yes", label: "Yes, erase the save" });
     rows.push({ action: "confirm-no", label: "No, keep playing" });
@@ -372,6 +402,19 @@ function sellCompound(state, formula, correct) {
   saveGame(state);
 }
 
+function repairHull(state) {
+  const missing = Math.max(0, HULL_MAX - Math.ceil(state.hull || 0));
+  if (missing < 1) return;
+  if (state.credits < missing) {
+    say(state, "Not enough credits");
+    return;
+  }
+  state.credits -= missing;
+  state.hull = HULL_MAX;
+  say(state, "Hull repaired.");
+  saveGame(state);
+}
+
 function buyUpgrade(state, upgrade) {
   let ranks = FUEL_CELL_RANKS;
   let level = state.upgrades.fuelCell;
@@ -381,6 +424,12 @@ function buyUpgrade(state, upgrade) {
   } else if (upgrade === "solar") {
     ranks = SOLAR_RANKS;
     level = state.upgrades.solar;
+  } else if (upgrade === "drill") {
+    ranks = DRILL_RANKS;
+    level = state.upgrades.drill || 0;
+  } else if (upgrade === "shield") {
+    ranks = SHIELD_RANKS;
+    level = state.upgrades.shield || 0;
   }
   const next = ranks[level + 1];
   if (!next) {
@@ -394,6 +443,8 @@ function buyUpgrade(state, upgrade) {
   state.credits -= next.cost;
   if (upgrade === "storage") state.upgrades.baseStorage = level + 1;
   else if (upgrade === "solar") state.upgrades.solar = level + 1;
+  else if (upgrade === "drill") state.upgrades.drill = level + 1;
+  else if (upgrade === "shield") state.upgrades.shield = level + 1;
   else state.upgrades.fuelCell = level + 1;
   applyRanks(state);
   say(state, "Upgrade bought. Credits: " + state.credits);
@@ -428,6 +479,7 @@ export function activateMarket(state) {
   else if (row.action === "sell-ore") sellOre(state, row.symbol);
   else if (row.action === "sell-compound") sellCompound(state, row.formula, row.correct);
   else if (row.action === "upgrade") buyUpgrade(state, row.upgrade);
+  else if (row.action === "repair") repairHull(state);
   else if (row.action === "new-game") {
     state.marketConfirm = true;
     say(state, "Erase credits, upgrades, and the save?");
