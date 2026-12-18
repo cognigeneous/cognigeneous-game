@@ -3,12 +3,8 @@ import { ION_CHARGE, MARKET_PRICES, MESSAGE_TIME } from "./config.js";
 import { COMPOUNDS, compoundByFormula } from "./data/compounds.js";
 import { ELEMENTS, elementBySymbol } from "./data/elements.js";
 
-const SUB = "₀₁₂₃₄₅₆₇₈₉";
-
 export function prettyFormula(formula) {
-  return String(formula).replace(/[0-9]/g, function (digit) {
-    return SUB[Number(digit)];
-  });
+  return String(formula);
 }
 
 export function displayName(name) {
@@ -44,6 +40,36 @@ function gcd(a, b) {
     y = t;
   }
   return x || 1;
+}
+
+export function holdCanBench(state) {
+  const ions = ionChoices(state);
+  let pos = false;
+  let neg = false;
+  for (let i = 0; i < ions.length; i++) {
+    if (!(state.cargo[ions[i]] > 0)) continue;
+    if (ION_CHARGE[ions[i]] > 0) pos = true;
+    else neg = true;
+  }
+  return pos && neg;
+}
+
+export function benchDiagram(state) {
+  const picked = pair(state);
+  if (!picked.a || !picked.b) return null;
+  const left = { symbol: picked.a, charge: ION_CHARGE[picked.a], count: state.benchAN };
+  const right = { symbol: picked.b, charge: ION_CHARGE[picked.b], count: state.benchBN };
+  const holes = Math.max(0, left.charge) * left.count + Math.max(0, right.charge) * right.count;
+  const dots = Math.max(0, -left.charge) * left.count + Math.max(0, -right.charge) * right.count;
+  let note = "Balanced";
+  if (holes > dots) {
+    const n = holes - dots;
+    note = n + (n === 1 ? " hole unfilled" : " holes unfilled");
+  } else if (dots > holes) {
+    const n = dots - holes;
+    note = n + (n === 1 ? " extra dot" : " extra dots");
+  }
+  return { left: left, right: right, note: note };
 }
 
 export function ionChoices(state) {
