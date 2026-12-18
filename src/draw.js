@@ -27,7 +27,9 @@ import {
 } from "./config.js";
 import { holdMass, listHeld } from "./data/elements.js";
 import { marketRows } from "./market.js";
-import { benchLines, chargeSummary } from "./bench.js";
+import { benchDiagram, benchLines, chargeSummary, holdCanBench } from "./bench.js";
+import { drawRich, chemWidth } from "./chemText.js";
+import { ANIONS, CATIONS, ionHeader, knownTotal, layoutMap } from "./cmap.js";
 import { ELEMENT_CARDS } from "./data/elementCards.js";
 import { layoutTable } from "./table.js";
 
@@ -445,8 +447,7 @@ function drawToast(ctx, state, viewW, viewH) {
     state.message.indexOf("Delivered") === 0 ||
     state.message.indexOf("Silicate block") === 0;
   const size = strong ? TOAST_FONT_STRONG : TOAST_FONT;
-  ctx.font = "bold " + size + "px " + FONT;
-  const width = Math.min(viewW - 24, Math.ceil(ctx.measureText(state.message).width + 36));
+  const width = Math.min(viewW - 24, Math.ceil(chemWidth(ctx, state.message, size) + 36));
   const height = size + 28;
   const bx = Math.round((viewW - width) / 2);
   const by = 16;
@@ -455,10 +456,7 @@ function drawToast(ctx, state, viewW, viewH) {
   ctx.strokeStyle = COLOR.hudLine;
   ctx.lineWidth = 3;
   ctx.strokeRect(bx + 1.5, by + 1.5, width - 3, height - 3);
-  setFont(ctx, size, true);
-  ctx.fillStyle = "#ffffff";
-  ctx.textAlign = "center";
-  ctx.fillText(state.message, Math.round(viewW / 2), by + 12);
+  drawRich(ctx, Math.round(viewW / 2), by + 12, state.message, size, "#ffffff", "center");
   if (state.burstT > 0) drawBurst(ctx, state, bx, by, width, height);
 }
 
@@ -577,7 +575,7 @@ function drawHud(ctx, state, viewW, cssH, hudW) {
   ctx.fillText("Map seed " + state.world.seed, left, y);
   y += HUD_LINE;
 
-  const hints = ["Arrows or WASD. Up thrusts.", "M market. B bench. T table."];
+  const hints = ["Arrows or WASD. Up thrusts.", "M market. B bench. T table. C map."];
   const hintTop = cssH - 12 - hints.length * HUD_LINE;
 
   const fuelN = state.fuel <= 0 ? 0 : Math.ceil(state.fuel - 1e-6);
@@ -630,6 +628,7 @@ function drawHud(ctx, state, viewW, cssH, hudW) {
   y += HUD_LINE - 2;
   ctx.fillText("Depth  " + state.depth + " m", left, y);
   y += HUD_LINE;
+  y = drawCompoundStock(ctx, state, left, y, hintTop);
 
   setFont(ctx, HUD_FONT, true);
   ctx.fillStyle = "#ffffff";
@@ -695,9 +694,20 @@ export function draw(ctx, cssW, cssH, dpr, state) {
   ctx.restore();
 
   drawHud(ctx, state, viewW, cssH, hudW);
+  if (
+    state.docked &&
+    holdCanBench(state) &&
+    !state.marketOpen &&
+    !state.benchOpen &&
+    !state.tableOpen &&
+    !state.mapOpen
+  ) {
+    drawPadHint(ctx, viewW, viewH);
+  }
   if (state.marketOpen) drawMarket(ctx, cssW, cssH, state);
   if (state.benchOpen) drawBench(ctx, cssW, cssH, state);
   if (state.tableOpen) drawTable(ctx, cssW, cssH, state);
+  if (state.mapOpen) drawCompoundMap(ctx, cssW, cssH, state);
 }
 
 function drawMarket(ctx, cssW, cssH, state) {
@@ -771,12 +781,9 @@ function drawMarket(ctx, cssW, cssH, state) {
       ctx.fillStyle = "#ffffff";
     }
     let size = MARKET_FONT;
-    setFont(ctx, size, true);
-    while (size > 20 && ctx.measureText(label).width > maxText) {
-      size -= 1;
-      setFont(ctx, size, true);
-    }
-    ctx.fillText(label, x + 24, ry);
+    while (size > 20 && chemWidth(ctx, label, size) > maxText) size -= 1;
+    const ink = selected ? "#111111" : "#ffffff";
+    drawRich(ctx, x + 24, ry, label, size, ink, "left");
   }
 }
 
@@ -784,9 +791,9 @@ function drawBench(ctx, cssW, cssH, state) {
   ctx.fillStyle = "rgba(12, 18, 32, 0.78)";
   ctx.fillRect(0, 0, cssW, cssH);
   const margin = 36;
-  const panelW = Math.min(980, Math.max(320, cssW - margin * 2));
+  const panelW = Math.min(1200, Math.max(320, cssW - margin * 2));
   const lines = benchLines(state);
-  const panelH = Math.min(cssH - margin * 2, 18 + MARKET_TITLE + 16 + MARKET_LINE * (lines.length + 5) + 36);
+  const panelH = Math.min(cssH - 24, Math.max(520, 18 + MARKET_TITLE + 16 + MARKET_LINE * (lines.length + 5) + 36));
   const x = Math.round((cssW - panelW) / 2);
   const y = Math.round((cssH - panelH) / 2);
   ctx.fillStyle = COLOR.hud;
@@ -802,33 +809,30 @@ function drawBench(ctx, cssW, cssH, state) {
   ctx.fillText("R&D bench", x + 24, ty);
   ty += MARKET_TITLE + 10;
 
-  setFont(ctx, MARKET_FONT, true);
-  ctx.fillStyle = "#ffffff";
-  ctx.fillText(chargeSummary(state), x + 24, ty);
+  const chargeInk = "#ffffff";
+  drawRich(ctx, x + 24, ty, chargeSummary(state), MARKET_FONT, chargeInk, "left");
   ty += MARKET_LINE;
   if (state.benchNote) {
     ctx.fillStyle = COLOR.hudLine;
-    ctx.fillRect(x + 16, ty - 4, panelW - 32, MARKET_LINE);
-    ctx.fillStyle = "#111111";
-    ctx.fillText(state.benchNote, x + 24, ty);
+    ctx.fillRect(x + 16, ty - 4, Math.min(520, panelW - 32), MARKET_LINE);
+    drawRich(ctx, x + 24, ty, state.benchNote, MARKET_FONT, "#111111", "left");
     ty += MARKET_LINE;
   }
   ty += 8;
 
+  const textW = Math.min(520, panelW - 48);
   for (let i = 0; i < lines.length; i++) {
     const selected = i === state.benchRow;
     const label = selected ? "Selected. " + lines[i] : lines[i];
     if (selected) {
       ctx.fillStyle = COLOR.hudLine;
-      ctx.fillRect(x + 16, ty - 2, panelW - 32, MARKET_LINE - 2);
-      ctx.fillStyle = "#111111";
-    } else {
-      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(x + 16, ty - 2, textW, MARKET_LINE - 2);
     }
-    setFont(ctx, MARKET_FONT, true);
-    ctx.fillText(label, x + 24, ty);
+    const ink = selected ? "#111111" : "#ffffff";
+    drawRich(ctx, x + 24, ty, label, MARKET_FONT, ink, "left");
     ty += MARKET_LINE;
   }
+  drawBonds(ctx, state, x + textW + 36, y + 70, panelW - textW - 60, panelH - 100);
 
   ty += 8;
   setFont(ctx, MARKET_FONT, true);
@@ -836,6 +840,203 @@ function drawBench(ctx, cssW, cssH, state) {
   ctx.fillText("Up or Down moves. Left or Right changes the ion or count.", x + 24, ty);
   ty += MARKET_LINE;
   ctx.fillText("Type the name, then Enter. Esc closes.", x + 24, ty);
+}
+
+function drawCompoundStock(ctx, state, x, y, limit) {
+  const stock = state.compounds || {};
+  const formulas = Object.keys(stock);
+  let shown = 0;
+  for (let i = 0; i < formulas.length; i++) {
+    const pile = stock[formulas[i]];
+    const count = (pile && pile.correct ? pile.correct : 0) + (pile && pile.mislabeled ? pile.mislabeled : 0);
+    if (!count) continue;
+    if (y + 24 > limit - 40 || shown >= 3) break;
+    if (shown === 0) {
+      setFont(ctx, HUD_FONT, true);
+      ctx.fillStyle = "#ffffff";
+      ctx.textAlign = "left";
+      ctx.fillText("Compound stock", x, y);
+      y += HUD_LINE - 4;
+    }
+    drawRich(ctx, x, y, formulas[i] + " x" + count, 20, "#ffffff", "left");
+    y += 24;
+    shown += 1;
+  }
+  return y;
+}
+
+function drawPadHint(ctx, viewW, viewH) {
+  const text = "Press B to make compounds";
+  setFont(ctx, 20, true);
+  const width = ctx.measureText(text).width + 28;
+  const x = Math.round((viewW - width) / 2);
+  const y = viewH - 56;
+  ctx.fillStyle = "#07090e";
+  ctx.fillRect(x, y, width, 36);
+  ctx.strokeStyle = COLOR.hudLine;
+  ctx.lineWidth = 3;
+  ctx.strokeRect(x + 1.5, y + 1.5, width - 3, 33);
+  ctx.fillStyle = "#ffffff";
+  ctx.textAlign = "left";
+  ctx.fillText(text, x + 14, y + 8);
+}
+
+function drawBonds(ctx, state, x, y, w, h) {
+  const diagram = benchDiagram(state);
+  if (!diagram || w < 80 || h < 80) return;
+  const n = Math.max(diagram.left.count, diagram.right.count, 1);
+  const gap = Math.max(40, Math.min(92, (h - 36) / n));
+  const radius = Math.max(16, Math.min(28, gap * 0.32));
+  const leftX = x + 70;
+  const rightX = x + w - 70;
+  const leftUnits = placeUnits(leftX, y + 8, diagram.left.count, gap);
+  const rightUnits = placeUnits(rightX, y + 8, diagram.right.count, gap);
+  const holes = [];
+  const dots = [];
+  gatherMarks(holes, dots, leftUnits, diagram.left.charge, 1, radius);
+  gatherMarks(holes, dots, rightUnits, diagram.right.charge, -1, radius);
+  const pairs = Math.min(holes.length, dots.length);
+  ctx.strokeStyle = "#ffffff";
+  ctx.lineWidth = 2;
+  for (let i = 0; i < pairs; i++) {
+    ctx.beginPath();
+    ctx.moveTo(holes[i].x, holes[i].y);
+    ctx.lineTo(dots[i].x, dots[i].y);
+    ctx.stroke();
+  }
+  drawUnits(ctx, leftUnits, diagram.left, radius, true);
+  drawUnits(ctx, rightUnits, diagram.right, radius, false);
+  drawMarkList(ctx, holes, false);
+  drawMarkList(ctx, dots, true);
+  setFont(ctx, 20, true);
+  ctx.textAlign = "left";
+  ctx.fillStyle = diagram.note === "Balanced" ? "#111111" : "#ffffff";
+  if (diagram.note === "Balanced") {
+    const label = "Balanced";
+    const bw = ctx.measureText(label).width + 20;
+    ctx.fillStyle = COLOR.hudLine;
+    ctx.fillRect(x, y + h - 32, bw, 28);
+    ctx.fillStyle = "#111111";
+    ctx.fillText(label, x + 10, y + h - 28);
+  } else {
+    ctx.fillStyle = "#ffffff";
+    ctx.fillText(diagram.note, x, y + h - 28);
+  }
+}
+
+function placeUnits(cx, top, count, gap) {
+  const units = [];
+  for (let i = 0; i < count; i++) units.push({ x: cx, y: top + i * gap + gap * 0.45 });
+  return units;
+}
+
+function gatherMarks(holes, dots, units, charge, side, radius) {
+  const count = Math.abs(charge);
+  const list = charge > 0 ? holes : dots;
+  for (let u = 0; u < units.length; u++) {
+    for (let i = 0; i < count; i++) {
+      const spread = count === 1 ? 0 : (i - (count - 1) / 2) * 16;
+      list.push({
+        x: units[u].x + side * (radius + 10),
+        y: units[u].y + spread,
+      });
+    }
+  }
+}
+
+function drawUnits(ctx, units, ion, radius, cation) {
+  for (let i = 0; i < units.length; i++) {
+    ctx.beginPath();
+    ctx.fillStyle = cation ? "#0072B2" : "#E69F00";
+    ctx.arc(units[i].x, units[i].y, radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = "#ffffff";
+    ctx.stroke();
+    setFont(ctx, radius > 22 ? 18 : 14, true);
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = cation ? "#ffffff" : "#111111";
+    ctx.fillText(ion.symbol, units[i].x, units[i].y);
+    ctx.textBaseline = "top";
+  }
+}
+
+function drawMarkList(ctx, marks, filled) {
+  for (let i = 0; i < marks.length; i++) {
+    ctx.beginPath();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = "#F0E442";
+    ctx.fillStyle = "#F0E442";
+    ctx.arc(marks[i].x, marks[i].y, 5, 0, Math.PI * 2);
+    if (filled) ctx.fill();
+    else ctx.stroke();
+  }
+}
+
+function drawCompoundMap(ctx, cssW, cssH, state) {
+  const layout = layoutMap(cssW, cssH);
+  state.mapCells = layout.cells;
+  ctx.fillStyle = "#0c1220";
+  ctx.fillRect(0, 0, cssW, cssH);
+  setFont(ctx, 22, true);
+  ctx.fillStyle = "#ffffff";
+  ctx.textAlign = "left";
+  ctx.fillText("Compound map", 20, 16);
+  ctx.fillText("Known " + knownTotal(state) + " / 48", 240, 16);
+  ctx.fillText("T periodic table", 460, 16);
+  const discovered = state.discovered || {};
+  const known = state.knownCompounds || {};
+  for (let i = 0; i < ANIONS.length; i++) {
+    const text = discovered[ANIONS[i]] ? ionHeader(ANIONS[i]) : "?";
+    const hx = layout.x0 + i * layout.cellW + 8;
+    drawRich(ctx, hx, layout.headY, text, 20, "#ffffff", "left");
+  }
+  for (let r = 0; r < CATIONS.length; r++) {
+    const text = discovered[CATIONS[r]] ? ionHeader(CATIONS[r]) : "?";
+    drawRich(ctx, 16, layout.y0 + r * layout.cellH + 8, text, 20, "#ffffff", "left");
+  }
+  for (let i = 0; i < layout.cells.length; i++) {
+    const cell = layout.cells[i];
+    const locked = !discovered[cell.cation] || !discovered[cell.anion];
+    const isKnown = !locked && known[cell.formula];
+    const focus = cell.row === state.mapRow && cell.col === state.mapCol;
+    if (locked) ctx.fillStyle = "#3a3a3a";
+    else if (isKnown) ctx.fillStyle = "#16351f";
+    else ctx.fillStyle = "#3a2e10";
+    ctx.fillRect(cell.x, cell.y, cell.w, cell.h);
+    ctx.lineWidth = focus ? 3 : 1;
+    ctx.strokeStyle = focus ? "#F0E442" : "#888888";
+    ctx.strokeRect(cell.x + 1, cell.y + 1, cell.w - 2, cell.h - 2);
+    ctx.textAlign = "left";
+    if (locked) {
+      setFont(ctx, 20, true);
+      ctx.fillStyle = "#e6e6e6";
+      ctx.fillText("?", cell.x + 10, cell.y + 8);
+    } else if (!isKnown) {
+      setFont(ctx, 16, true);
+      ctx.fillStyle = "#F0E442";
+      ctx.fillText("Build at R&D Bench (B)", cell.x + 8, cell.y + 8);
+    } else {
+      drawRich(ctx, cell.x + 8, cell.y + 6, cell.formula, 20, "#ffffff", "left");
+      setFont(ctx, 16, false);
+      ctx.fillStyle = "#ffffff";
+      ctx.textAlign = "left";
+      ctx.fillText(cell.name, cell.x + 8, cell.y + 30);
+    }
+  }
+  const focusCell = layout.cells[state.mapRow * ANIONS.length + state.mapCol];
+  let status = "C or Esc closes";
+  if (focusCell) {
+    const locked = !discovered[focusCell.cation] || !discovered[focusCell.anion];
+    if (locked) status = "Locked. C or Esc closes.";
+    else if (known[focusCell.formula]) status = "Known. T periodic table. C or Esc closes.";
+    else status = "Build at R&D Bench (B). T periodic table. C or Esc closes.";
+  }
+  setFont(ctx, 20, true);
+  ctx.fillStyle = "#ffffff";
+  ctx.textAlign = "left";
+  ctx.fillText(status, 20, cssH - 36);
 }
 
 function wrapLines(ctx, text, maxW) {
@@ -876,6 +1077,7 @@ function drawTable(ctx, cssW, cssH, state) {
   ctx.textAlign = "left";
   const title = "Periodic table";
   ctx.fillText(title, 16, 4);
+  ctx.fillText("C compound map", 240, 4);
   if (state.tableNote) {
     ctx.fillStyle = COLOR.hudLine;
     ctx.fillText(state.tableNote, 16 + ctx.measureText(title).width + 16, 4);

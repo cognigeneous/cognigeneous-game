@@ -40,6 +40,7 @@ import {
 } from "./market.js";
 import { adjustBench, makeCompound, moveBench, typeBench } from "./bench.js";
 import { moveTableFocus, openFocusedCard, tableClick } from "./table.js";
+import { ANIONS, CATIONS, mapClick } from "./cmap.js";
 import {
   generateWorld,
   getTile,
@@ -100,6 +101,10 @@ export function newRun() {
     tableCard: null,
     tableNote: "",
     tableCells: null,
+    mapOpen: false,
+    mapRow: 0,
+    mapCol: 0,
+    mapCells: null,
     dig: null,
     holdFullAt: -999,
     message: "Step right onto the gray rock. Hold Down or S to dig.",
@@ -660,12 +665,47 @@ function openTable(state, keys) {
   state.player.vy = 0;
   state.thrusting = false;
   state.dig = null;
+  state.mapOpen = false;
   state.tableOpen = true;
   state.tableCard = null;
   state.tableNote = "";
 }
 
+function openMap(state, keys) {
+  keys.left = false;
+  keys.right = false;
+  keys.up = false;
+  keys.down = false;
+  state.player.vx = 0;
+  state.player.vy = 0;
+  state.thrusting = false;
+  state.dig = null;
+  state.tableOpen = false;
+  state.tableCard = null;
+  state.mapOpen = true;
+}
+
+function onMapKey(state, keys, name) {
+  if (name === "c" || name === "escape") {
+    state.mapOpen = false;
+    return;
+  }
+  if (name === "t") {
+    state.mapOpen = false;
+    openTable(state, keys);
+    return;
+  }
+  if (name === "arrowup") state.mapRow = Math.max(0, state.mapRow - 1);
+  else if (name === "arrowdown") state.mapRow = Math.min(CATIONS.length - 1, state.mapRow + 1);
+  else if (name === "arrowleft") state.mapCol = Math.max(0, state.mapCol - 1);
+  else if (name === "arrowright") state.mapCol = Math.min(ANIONS.length - 1, state.mapCol + 1);
+}
+
 function onTableKey(state, keys, name) {
+  if (name === "c") {
+    openMap(state, keys);
+    return;
+  }
   if (name === "t") {
     state.tableOpen = false;
     state.tableCard = null;
@@ -758,14 +798,23 @@ export function createGame() {
     ) {
       e.preventDefault();
     }
+    if (state.mapOpen) {
+      if (e.repeat) return;
+      onMapKey(state, keys, name);
+      return;
+    }
     if (state.tableOpen) {
       if (e.repeat) return;
       onTableKey(state, keys, name);
       return;
     }
     if (state.benchOpen) {
-      if (name === "t" && state.benchRow !== 4) {
+      if (state.benchRow !== 4 && name === "t") {
         openTable(state, keys);
+        return;
+      }
+      if (state.benchRow !== 4 && name === "c") {
+        openMap(state, keys);
         return;
       }
       if (e.repeat && name !== "backspace") return;
@@ -774,6 +823,10 @@ export function createGame() {
     }
     if (name === "t" && !e.repeat) {
       openTable(state, keys);
+      return;
+    }
+    if (name === "c" && !e.repeat) {
+      openMap(state, keys);
       return;
     }
     if (state.marketOpen) {
@@ -823,14 +876,15 @@ export function createGame() {
     },
     update(dt) {
       if (state.burstT > 0) state.burstT = Math.max(0, state.burstT - dt);
-      if (state.marketOpen || state.benchOpen || state.tableOpen) {
+      if (state.marketOpen || state.benchOpen || state.tableOpen || state.mapOpen) {
         if (state.messageT > 0) state.messageT -= dt;
         return;
       }
       step(state, keys, dt);
     },
     click(x, y) {
-      if (state.tableOpen) tableClick(state, x, y);
+      if (state.mapOpen) mapClick(state, x, y);
+      else if (state.tableOpen) tableClick(state, x, y);
     },
   };
 }
