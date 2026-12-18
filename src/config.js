@@ -106,6 +106,31 @@ export const SOLAR_RANKS = [
   { cost: 500, rate: 2.5 },
 ];
 
+// Rank 0 cannot dig basalt. Later ranks dig it and shorten every dig.
+export const DRILL_RANKS = [
+  { cost: 0, note: "no basalt" },
+  { cost: 100, note: "basalt, 15% faster" },
+  { cost: 250, note: "30% faster" },
+  { cost: 500, note: "45% faster" },
+];
+export const DRILL_MULT = [1, 0.85, 0.7, 0.55];
+
+export const SHIELD_RANKS = [
+  { cost: 0, note: "full damage" },
+  { cost: 100, note: "25% less damage" },
+  { cost: 250, note: "45% less damage" },
+  { cost: 500, note: "65% less damage" },
+];
+export const SHIELD_MULT = [1, 0.75, 0.55, 0.35];
+
+export const ROCK_TIME = [0.4, 0.6, 0.85];
+export const HULL_MAX = 100;
+export const HULL_TOW = 30;
+export const MAGMA_TOUCH = 5;
+export const MAGMA_HIT = 24;
+export const MAGMA_FLOW = 1.7;
+export const IMPACT_SAFE = 110;
+
 export const SAVE_VERSION = 2;
 export const SAVE_KEY = "assay-pod-save";
 
@@ -152,6 +177,13 @@ export const COLOR = {
   dirtB: "#d4d4d4",
   dirtC: "#ececec",
   dirtDot: "#3a3a3a",
+  rockMid: "#8e8e8e",
+  rockDeep: "#4e4e4e",
+  basalt: "#2c2c2c",
+  nickel: "#b0b0b0",
+  magma: "#D55E00",
+  magmaHot: "#E69F00",
+  hull: "#D55E00",
   hard: "#3a3a3a",
   hardStripe: "#f2f2f2",
   bedrock: "#101010",

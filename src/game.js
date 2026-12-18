@@ -3,6 +3,15 @@ import {
   DIG_BURN,
   ROCK_DIG_FUEL_MULT,
   DIG_TIME,
+  DRILL_MULT,
+  HULL_MAX,
+  HULL_TOW,
+  IMPACT_SAFE,
+  MAGMA_FLOW,
+  MAGMA_HIT,
+  MAGMA_TOUCH,
+  ROCK_TIME,
+  SHIELD_MULT,
   DOWN_BOOST,
   GRAVITY,
   MAX_FALL,
@@ -46,6 +55,7 @@ import {
   getTile,
   isDiggable,
   isSolid,
+  flowMagma,
   spawnPlayer,
 } from "./world.js";
 
@@ -78,7 +88,12 @@ export function newRun() {
     // Symbols the player has identified. A later save can persist this object.
     discovered: {},
     credits: 0,
-    upgrades: { fuelCell: 0, baseStorage: 0, solar: 0 },
+    upgrades: { fuelCell: 0, baseStorage: 0, solar: 0, drill: 0, shield: 0 },
+    hull: HULL_MAX,
+    hints: {},
+    flash: 0,
+    floaters: [],
+    magmaAcc: 0,
     solarRate: SOLAR_RATE,
     docked: true,
     marketOpen: false,
@@ -300,10 +315,119 @@ function blockedHint(state, keys) {
   if (tile.t === "pad" || tile.t === "base") {
     state.message = "The base cannot be dug. Dig the gray rock.";
     state.messageT = Math.max(state.messageT, MESSAGE_TIME);
+    return;
+  }
+  if (tile.t === "basalt") hintOnce(state, "basalt", "Basalt: buy a Drill Bit upgrade to dig it");
+  else if (tile.t === "nickel") {
+    hintOnce(state, "nickel", "Iron-nickel: too tough to drill. A melting tool is coming later.");
+  } else if (tile.t === "magma") hintOnce(state, "magma", "Magma: hot! It damages your hull.");
+}
+
+function hintOnce(state, key, text) {
+  if (!state.hints) state.hints = {};
+  if (state.hints[key]) return;
+  state.hints[key] = true;
+  note(state, text);
+  state.burstT = 0.75;
+}
+
+function shieldMult(state) {
+  return SHIELD_MULT[state.upgrades.shield || 0] || 1;
+}
+
+function hurt(state, raw) {
+  const amount = Math.max(1, Math.round(raw * shieldMult(state)));
+  state.hull -= amount;
+  state.flash = 0.28;
+  state.floaters.push({
+    n: amount,
+    x: state.player.x,
+    y: state.player.y - 24,
+    ttl: 0.7,
+  });
+  if (state.hull <= 0) breach(state);
+}
+
+function breach(state) {
+  state.hull = HULL_TOW;
+  state.cargo = {};
+  state.player.x = spawnPlayer().x;
+  state.player.y = spawnPlayer().y;
+  state.player.vx = 0;
+  state.player.vy = 0;
+  state.dig = null;
+  state.status = "playing";
+  note(state, "Hull breached: towed to base");
+}
+
+function canMine(state, tile) {
+  if (!tile) return false;
+  if (tile.t === "dirt" || tile.t === "ore") return true;
+  if (tile.t === "basalt") return (state.upgrades.drill || 0) >= 1;
+  return false;
+}
+
+function digSeconds(state, tile) {
+  let seconds = DIG_TIME.ore;
+  if (tile.t === "dirt") seconds = ROCK_TIME[tile.tier || 0] || ROCK_TIME[0];
+  else if (tile.t === "basalt") seconds = 1.1;
+  return seconds * (DRILL_MULT[state.upgrades.drill || 0] || 1);
+}
+
+function magmaPress(state, dir) {
+  const at = cellInDirection(dominantCell(state.player), dir);
+  if (!at) return false;
+  const tile = getTile(state.world, at.tx, at.ty);
+  if (!tile || tile.t !== "magma") return false;
+  if (!againstCell(state.player, dir, at.tx, at.ty)) return false;
+  if (state.time - (state.magmaHitAt || -9) < 0.45) return true;
+  state.magmaHitAt = state.time;
+  hintOnce(state, "magma", "Magma: hot! It damages your hull.");
+  hurt(state, MAGMA_HIT);
+  return true;
+}
+
+function touchesMagma(state) {
+  const p = state.player;
+  const x0 = Math.floor((p.x - p.hw) / TILE);
+  const x1 = Math.floor((p.x + p.hw) / TILE);
+  const y0 = Math.floor((p.y - p.hh) / TILE);
+  const y1 = Math.floor((p.y + p.hh + 2) / TILE);
+  for (let y = y0; y <= y1; y++) {
+    for (let x = x0; x <= x1; x++) {
+      const tile = getTile(state.world, x, y);
+      if (tile && tile.t === "magma") return true;
+    }
+  }
+  return false;
+}
+
+function tickMagmaTouch(state, dt) {
+  if (!touchesMagma(state)) return;
+  hintOnce(state, "magma", "Magma: hot! It damages your hull.");
+  state.heat = (state.heat || 0) + MAGMA_TOUCH * dt;
+  if (state.heat < 1) return;
+  const n = Math.floor(state.heat);
+  state.heat -= n;
+  hurt(state, n);
+}
+
+function tickMagmaFlow(state, dt) {
+  state.magmaAcc += dt;
+  if (state.magmaAcc < MAGMA_FLOW) return;
+  state.magmaAcc = 0;
+  const px = Math.floor(state.player.x / TILE);
+  const py = Math.floor(state.player.y / TILE);
+  flowMagma(state.world.tiles, 8);
+  const now = getTile(state.world, px, py);
+  if (now && now.t === "magma") {
+    hurt(state, MAGMA_HIT);
+    state.player.y -= TILE;
+    state.player.vy = -120;
   }
 }
 
-function spray(state, tx, ty, kind, el, count, speed) {
+function spray(state, tx, ty, kind, el, count, speed, tier) {
   if (!allowsExtraMotion()) return;
   const cx = (tx + 0.5) * TILE;
   const cy = (ty + 0.5) * TILE;
@@ -316,10 +440,11 @@ function spray(state, tx, ty, kind, el, count, speed) {
       y: cy,
       vx: Math.cos(angle) * vel,
       vy: Math.sin(angle) * vel - 30,
-      ttl: 0.28 + Math.random() * 0.18,
-      max: 0.46,
+      ttl: 0.4,
+      max: 0.4,
       kind,
       el,
+      tier: tier || 0,
     });
   }
 }
@@ -344,7 +469,7 @@ function startDig(state, keys, dir) {
   const at = cellInDirection(dominantCell(state.player), dir);
   if (!at) return false;
   const tile = getTile(state.world, at.tx, at.ty);
-  if (!tile || !isDiggable(tile)) return false;
+  if (!tile || !canMine(state, tile)) return false;
   if (!againstCell(state.player, dir, at.tx, at.ty)) return false;
   if (!canBrace(state)) return false;
   state.dig = {
@@ -387,7 +512,7 @@ function finishDig(state, tile) {
   } else if (tile.t === "dirt") {
     state.silicate = round2(state.silicate + SILICATE_PER_ROCK);
   }
-  spray(state, dig.tx, dig.ty, tile.t, tile.el, 8, 90);
+  spray(state, dig.tx, dig.ty, tile.t, tile.el, 8, 140, tile.tier);
   tile.t = "empty";
   tile.el = null;
   // One cell, and the pod is centered in it. Nothing else is cleared.
@@ -420,6 +545,10 @@ function oreWouldOverflow(state, dir) {
 function updateDig(state, keys, dt) {
   const dir = heldDigDir(keys);
   // Refuse an ore that would not fit. No bite, no dig fuel, no damage.
+  if (dir && magmaPress(state, dir)) {
+    state.dig = null;
+    return false;
+  }
   if (dir && oreWouldOverflow(state, dir)) {
     state.dig = null;
     warnHoldFull(state);
@@ -443,11 +572,11 @@ function updateDig(state, keys, dt) {
 
   const dig = state.dig;
   const tile = getTile(state.world, dig.tx, dig.ty);
-  if (!tile || !isDiggable(tile)) {
+  if (!tile || !canMine(state, tile)) {
     state.dig = null;
     return false;
   }
-  dig.p += dt / (DIG_TIME[tile.t] || 0.2);
+  dig.p += dt / digSeconds(state, tile);
   state.moteAcc += dt;
   if (state.moteAcc >= 0.06) {
     state.moteAcc = 0;
@@ -562,8 +691,23 @@ export function step(state, keys, dt) {
     }
   }
 
-  state.onGround = feetOnSolid(state);
+  const landed = feetOnSolid(state);
+  if (!state.onGround && landed && p.vy > IMPACT_SAFE) {
+    hurt(state, (p.vy - IMPACT_SAFE) / 25);
+  }
+  state.onGround = landed;
   if (state.onGround && p.vy > 0) p.vy = 0;
+  tickMagmaTouch(state, dt);
+  tickMagmaFlow(state, dt);
+  if (state.flash > 0) state.flash -= dt;
+  const nextFloat = [];
+  for (let i = 0; i < state.floaters.length; i++) {
+    const mote = state.floaters[i];
+    mote.ttl -= dt;
+    mote.y -= 28 * dt;
+    if (mote.ttl > 0) nextFloat.push(mote);
+  }
+  state.floaters = nextFloat;
 
   const docked = isDocked(state);
   if (!docked) {
