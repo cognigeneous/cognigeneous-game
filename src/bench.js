@@ -218,6 +218,129 @@ function say(state, text) {
   state.messageT = MESSAGE_TIME;
 }
 
+export function knownRecipes(state) {
+  const known = state.knownCompounds || {};
+  const list = [];
+  for (let i = 0; i < COMPOUNDS.length; i++) {
+    if (known[COMPOUNDS[i].formula]) list.push(COMPOUNDS[i]);
+  }
+  return list;
+}
+
+export function selectedRecipe(state) {
+  const list = knownRecipes(state);
+  if (!list.length) return null;
+  if (state.recipeCursor >= list.length) state.recipeCursor = list.length - 1;
+  if (state.recipeCursor < 0) state.recipeCursor = 0;
+  return list[state.recipeCursor];
+}
+
+export function recipeMax(state, compound) {
+  if (!compound) return 0;
+  const bag = stock(state);
+  let max = Infinity;
+  const symbols = Object.keys(compound.atoms);
+  for (let i = 0; i < symbols.length; i++) {
+    const symbol = symbols[i];
+    const need = compound.atoms[symbol] || 0;
+    if (need < 1) continue;
+    max = Math.min(max, Math.floor((bag[symbol] || 0) / need));
+  }
+  return isFinite(max) ? Math.max(0, max) : 0;
+}
+
+export function recipeLine(compound) {
+  const symbols = Object.keys(compound.atoms);
+  const bits = [];
+  for (let i = 0; i < symbols.length; i++) {
+    bits.push(compound.atoms[symbols[i]] + " " + symbols[i]);
+  }
+  return bits.join(" + ") + " → 1 " + compound.formula;
+}
+
+export function setBenchTab(state, tab) {
+  state.benchTab = tab ? 1 : 0;
+  state.benchNote = "";
+  if (state.benchTab === 1) {
+    const list = knownRecipes(state);
+    if (state.recipeCursor >= list.length) state.recipeCursor = Math.max(0, list.length - 1);
+  }
+}
+
+export function moveRecipe(state, dir) {
+  const list = knownRecipes(state);
+  if (!list.length) return;
+  state.recipeCursor += dir;
+  if (state.recipeCursor < 0) state.recipeCursor = 0;
+  if (state.recipeCursor > list.length - 1) state.recipeCursor = list.length - 1;
+}
+
+export function moveRecipeAction(state, dir) {
+  state.recipeAction = (state.recipeAction || 0) + dir;
+  if (state.recipeAction < 0) state.recipeAction = 0;
+  if (state.recipeAction > 2) state.recipeAction = 2;
+}
+
+export function craftKnown(state, want) {
+  const compound = selectedRecipe(state);
+  if (!compound) {
+    say(state, "Build and name a compound on the New Compound tab to unlock its recipe here.");
+    return false;
+  }
+  const max = recipeMax(state, compound);
+  let count = want;
+  if (want === "max") count = max;
+  if (count < 1 || max < count) {
+    say(state, "Not enough ingredients in Base Storage.");
+    return false;
+  }
+  const symbols = Object.keys(compound.atoms);
+  for (let i = 0; i < symbols.length; i++) {
+    takeFromBase(state, symbols[i], compound.atoms[symbols[i]] * count);
+  }
+  if (!state.compounds[compound.formula]) {
+    state.compounds[compound.formula] = { correct: 0, mislabeled: 0 };
+  }
+  state.compounds[compound.formula].correct += count;
+  const text =
+    "Made " + count + " " + prettyFormula(compound.formula) + " (" + displayName(compound.name) + ")";
+  state.benchNote = text;
+  state.message = text;
+  state.messageT = MESSAGE_TIME;
+  return true;
+}
+
+export function activateRecipe(state) {
+  const compound = selectedRecipe(state);
+  const max = recipeMax(state, compound);
+  const action = state.recipeAction || 0;
+  if (action === 0) return craftKnown(state, 1);
+  if (action === 1) return craftKnown(state, 5);
+  return craftKnown(state, max > 0 ? "max" : 0);
+}
+
+export function benchClick(state, x, y) {
+  const hits = state.benchHits;
+  if (!hits) return false;
+  for (let i = 0; i < hits.length; i++) {
+    const hit = hits[i];
+    if (x < hit.x || y < hit.y || x >= hit.x + hit.w || y >= hit.y + hit.h) continue;
+    if (hit.kind === "tab") {
+      setBenchTab(state, hit.tab);
+      return false;
+    }
+    if (hit.kind === "recipe") {
+      state.recipeCursor = hit.index;
+      return false;
+    }
+    if (hit.kind === "action") {
+      state.recipeAction = hit.action;
+      return activateRecipe(state);
+    }
+  }
+  return false;
+}
+
 export function makeCompound(state) {
   const picked = pair(state);
   const a = picked.a;

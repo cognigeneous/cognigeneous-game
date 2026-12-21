@@ -56,6 +56,10 @@ export function applyRanks(state) {
   if (state.baseEnergy > state.baseEnergyMax) state.baseEnergy = state.baseEnergyMax;
   state.solarRate = solar.rate;
   state.holdCapacity = hold.kmol;
+  const shield = SHIELD_RANKS[state.upgrades.shield || 0] || SHIELD_RANKS[0];
+  state.shieldMax = shield.shield;
+  if (typeof state.shield !== "number" || !isFinite(state.shield) || state.shield < 0) state.shield = 0;
+  if (state.shield > state.shieldMax) state.shield = state.shieldMax;
 }
 
 function readBag(raw) {
@@ -98,6 +102,7 @@ export function captureSave(state) {
     },
     baseEnergy: state.baseEnergy,
     hull: state.hull,
+    shield: state.shield || 0,
     hints: state.hints || {},
     compounds: state.compounds || {},
     knownCompounds: Object.assign({}, state.knownCompounds),
@@ -127,7 +132,9 @@ export function loadSave() {
     const raw = localStorage.getItem(SAVE_KEY);
     if (!raw) return null;
     const data = JSON.parse(raw);
-    if (!data || (data.version !== 1 && data.version !== 2 && data.version !== SAVE_VERSION)) return null;
+    if (!data || (data.version !== 1 && data.version !== 2 && data.version !== 3 && data.version !== SAVE_VERSION)) {
+      return null;
+    }
     return data;
   } catch (err) {
     return null;
@@ -162,6 +169,9 @@ export function applySave(state, data, fillFuel) {
   const hints = data.hints || {};
   state.hints = { basalt: !!hints.basalt, nickel: !!hints.nickel, magma: !!hints.magma };
   applyRanks(state);
+  const savedShield = Number(data.shield);
+  if (data.shield == null || !isFinite(savedShield)) state.shield = state.shieldMax;
+  else state.shield = Math.max(0, Math.min(state.shieldMax, savedShield));
   const energy = Number(data.baseEnergy);
   if (!isFinite(energy) || energy < 0) state.baseEnergy = state.baseEnergyMax;
   else state.baseEnergy = Math.min(state.baseEnergyMax, energy);
@@ -353,7 +363,7 @@ export function marketRows(state) {
   rows.push({
     action: "upgrade",
     upgrade: "shield",
-    label: upgradeLabel("Shield", SHIELD_RANKS, state.upgrades.shield || 0, "", "note"),
+    label: upgradeLabel("Shield", SHIELD_RANKS, state.upgrades.shield || 0, "", "shield"),
   });
   const missing = Math.max(0, HULL_MAX - Math.ceil(state.hull || 0));
   if (missing > 0) {

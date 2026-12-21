@@ -1,6 +1,7 @@
 // Digger hold, Base Storage, and the deposit haul.
-import { BASE_HOLD_KMOL, HOLD_RANKS, MESSAGE_TIME } from "./config.js";
-import { totalCount } from "./data/elements.js";
+import { BASE_HOLD_KMOL, HOLD_RANKS, ION_CHARGE, MESSAGE_TIME } from "./config.js";
+import { COMPOUNDS } from "./data/compounds.js";
+import { ELEMENTS, totalCount } from "./data/elements.js";
 
 export function holdCapacity(state) {
   const rank = state.upgrades && state.upgrades.hold ? state.upgrades.hold : 0;
@@ -12,8 +13,20 @@ export function holdUsed(state) {
   return totalCount(state.cargo || {});
 }
 
+export function compoundCount(state) {
+  const stock = state.compounds || {};
+  let n = 0;
+  const formulas = Object.keys(stock);
+  for (let i = 0; i < formulas.length; i++) {
+    const pile = stock[formulas[i]];
+    if (!pile) continue;
+    n += (pile.correct || 0) + (pile.mislabeled || 0);
+  }
+  return n;
+}
+
 export function baseUsed(state) {
-  return totalCount(state.baseHold || {});
+  return totalCount(state.baseHold || {}) + compoundCount(state);
 }
 
 export function holdHasRoom(state) {
@@ -22,6 +35,57 @@ export function holdHasRoom(state) {
 
 export function undeposited(state) {
   return holdUsed(state) > 0 || (state.silicate || 0) > 0;
+}
+
+export function compoundIons(compound) {
+  const symbols = Object.keys((compound && compound.atoms) || {});
+  let cation = null;
+  let anion = null;
+  for (let i = 0; i < symbols.length; i++) {
+    const symbol = symbols[i];
+    if (ION_CHARGE[symbol] > 0) cation = symbol;
+    else if (ION_CHARGE[symbol] < 0) anion = symbol;
+  }
+  return { cation: cation, anion: anion };
+}
+
+/** Element blocks in catalog order, then grouped compound blocks. */
+export function storageBlocks(state) {
+  const blocks = [];
+  const counts = state.baseHold || {};
+  for (let i = 0; i < ELEMENTS.length; i++) {
+    const symbol = ELEMENTS[i].symbol;
+    const count = counts[symbol] || 0;
+    for (let n = 0; n < count; n++) blocks.push({ kind: "el", symbol: symbol });
+  }
+  const stock = state.compounds || {};
+  for (let i = 0; i < COMPOUNDS.length; i++) {
+    const compound = COMPOUNDS[i];
+    const pile = stock[compound.formula];
+    if (!pile) continue;
+    const ions = compoundIons(compound);
+    const correct = pile.correct || 0;
+    const mislabeled = pile.mislabeled || 0;
+    for (let n = 0; n < correct; n++) {
+      blocks.push({
+        kind: "compound",
+        formula: compound.formula,
+        cation: ions.cation,
+        anion: ions.anion,
+        mislabeled: false,
+      });
+    }
+    for (let n = 0; n < mislabeled; n++) {
+      blocks.push({
+        kind: "compound",
+        formula: compound.formula,
+        cation: ions.cation,
+        anion: ions.anion,
+        mislabeled: true,
+      });
+    }
+  }
+  return blocks;
 }
 
 function say(state, text) {
