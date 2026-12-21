@@ -20,7 +20,7 @@ export function smelterReady(state) {
 export function smelterStatus(state) {
   const s = state.smelter || emptySmelter();
   const crude = s.crude || 0;
-  if (crude >= SMELTER_BATCH && state.baseEnergy < SMELTER_FLOOR) {
+  if (crude >= SMELTER_BATCH && state.baseEnergy <= SMELTER_FLOOR) {
     return smelterReady(state) ? "Ready to collect. Paused (low base energy)" : "Paused (low base energy)";
   }
   if (crude >= SMELTER_BATCH) return "Smelting…";
@@ -35,7 +35,7 @@ export function tickSmelter(state, dt) {
     s.t = 0;
     return;
   }
-  if (state.baseEnergy < SMELTER_FLOOR) return;
+  if (state.baseEnergy <= SMELTER_FLOOR) return;
   const room = state.baseEnergy - SMELTER_FLOOR;
   const want = SMELTER_DRAW * dt;
   const give = Math.min(want, room);

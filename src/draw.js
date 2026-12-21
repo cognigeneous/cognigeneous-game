@@ -667,7 +667,7 @@ function drawHud(ctx, state, viewW, cssH, hudW) {
   ctx.fillText("Map seed " + state.world.seed, left, y);
   y += HUD_LINE;
 
-  const hints = ["Arrows or WASD. Up thrusts.", "D deposit. M market. S smelter.", "B bench. T table. C map."];
+  const hints = ["Arrows or WASD. Up thrusts.", "D deposit. M market. B bench.", "T table. C map."];
   const hintTop = cssH - 12 - hints.length * HUD_LINE;
 
   const fuelN = state.fuel <= 0 ? 0 : Math.ceil(state.fuel - 1e-6);

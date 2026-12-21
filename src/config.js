@@ -118,8 +118,8 @@ export const SOLAR_RANKS = [
 
 // Rank 0 cannot dig basalt. Later ranks dig it and shorten every dig.
 export const DRILL_RANKS = [
-  { cost: 0, note: "cannot dig basalt" },
-  { cost: 100, note: "digs basalt, 15% faster" },
+  { cost: 0, note: "no basalt" },
+  { cost: 100, note: "basalt, 15% faster" },
   { cost: 250, note: "30% faster" },
   { cost: 500, note: "45% faster" },
 ];

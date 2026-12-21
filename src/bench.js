@@ -13,13 +13,17 @@ export function displayName(name) {
   return name.charAt(0).toUpperCase() + name.slice(1);
 }
 
-function normName(text) {
-  return String(text || "")
+function normName(text, allowIronII) {
+  let name = String(text || "")
     .toLowerCase()
-    .replace(/aluminium/g, "aluminum")
-    .replace(/\(\s*ii\s*\)/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
+    .replace(/aluminium/g, "aluminum");
+  if (allowIronII) name = name.replace(/\(\s*ii\s*\)/g, " ");
+  return name.replace(/\s+/g, " ").trim();
+}
+
+function nameIsCorrect(typed, compound) {
+  const iron = !!(compound && compound.atoms && compound.atoms.Fe);
+  return normName(typed, iron) === normName(compound.name, iron);
 }
 
 function chargeLabel(symbol) {
@@ -264,7 +268,7 @@ export function makeCompound(state) {
     say(state, "Type the compound name, then press Enter.");
     return false;
   }
-  const correct = normName(state.benchName) === normName(compound.name);
+  const correct = nameIsCorrect(state.benchName, compound);
   takeFromBase(state, a, aN);
   takeFromBase(state, b, bN);
   if (!state.compounds[compound.formula]) {

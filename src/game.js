@@ -717,7 +717,7 @@ export function step(state, keys, dt) {
   if (docked && !state.wasDocked) {
     saveGame(state);
     if (undeposited(state)) note(state, "Docked. Press D to deposit haul.");
-    else note(state, "Docked. M or Enter: market. B: bench. S: smelter.");
+    else note(state, "Docked. M or Enter: market. B: bench.");
   }
   state.docked = docked;
   state.wasDocked = docked;
@@ -985,7 +985,7 @@ export function createGame() {
       !e.repeat &&
       state.status === "playing" &&
       state.docked &&
-      (name === "m" || name === "enter" || name === "b" || name === "s" || name === "d")
+      (name === "m" || name === "enter" || name === "b" || name === "d")
     ) {
       if (name === "b") openBench(state, keys);
       else if (name === "d") {
