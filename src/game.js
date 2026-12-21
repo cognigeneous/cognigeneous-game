@@ -664,8 +664,9 @@ function updateParticles(state, dt) {
   state.particles = next;
 }
 
-export function step(state, keys, dt) {
+export function step(state, keys, dt, baseDt) {
   if (state.status !== "playing") return;
+  const clock = typeof baseDt === "number" ? baseDt : dt;
   state.time += dt;
   const p = state.player;
 
@@ -737,8 +738,8 @@ export function step(state, keys, dt) {
 
   // Ore stays in the hold until Deposit. Crude silicate stays on the pod until then.
   // Pod fuel comes out of the base store at PAD_TRANSFER_RATE.
-  tickEnergy(state, docked, dt);
-  tickSmelter(state, dt);
+  tickEnergy(state, docked, clock);
+  tickSmelter(state, clock);
   if (docked && !state.wasDocked) {
     saveGame(state);
     if (undeposited(state)) note(state, "Docked. Press D to deposit haul.");
@@ -1040,15 +1041,16 @@ export function createGame() {
     get state() {
       return state;
     },
-    update(dt) {
+    update(dt, wall) {
+      const baseDt = typeof wall === "number" ? wall : dt;
       if (state.burstT > 0) state.burstT = Math.max(0, state.burstT - dt);
       if (state.marketOpen || state.benchOpen || state.tableOpen || state.mapOpen) {
-        tickEnergy(state, state.docked, dt);
-        tickSmelter(state, dt);
+        tickEnergy(state, state.docked, baseDt);
+        tickSmelter(state, baseDt);
         if (state.messageT > 0) state.messageT -= dt;
         return;
       }
-      step(state, keys, dt);
+      step(state, keys, dt, baseDt);
     },
     click(x, y) {
       if (state.mapOpen) mapClick(state, x, y);

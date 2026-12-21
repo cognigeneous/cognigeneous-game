@@ -175,14 +175,31 @@ function syncA11y(state) {
   if (bits.length) say(bits.join(" "));
 }
 
+// Physics stays on a short dt. Base systems use real elapsed time, capped at 30 minutes.
+const AFK_CAP = 30 * 60;
 let last = performance.now();
-function frame(now) {
-  const dt = Math.min(0.05, (now - last) / 1000);
+
+function wallDelta(now) {
+  const wall = Math.min(AFK_CAP, Math.max(0, (now - last) / 1000));
   last = now;
-  game.update(dt);
+  return wall;
+}
+
+function frame(now) {
+  const wall = wallDelta(now);
+  const dt = Math.min(0.05, wall);
+  game.update(dt, wall);
   syncA11y(game.state);
   draw(ctx, cssW, cssH, dpr, game.state);
   requestAnimationFrame(frame);
 }
+
+document.addEventListener("visibilitychange", function () {
+  if (document.visibilityState !== "visible") return;
+  const wall = wallDelta(performance.now());
+  if (wall > 0) game.update(0, wall);
+  syncA11y(game.state);
+  draw(ctx, cssW, cssH, dpr, game.state);
+});
 
 requestAnimationFrame(frame);
