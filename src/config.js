@@ -19,7 +19,14 @@ export const PLAYER_W = 22;
 export const PLAYER_H = 30;
 
 export const MAX_FUEL = 100;
-export const HOLD_CAPACITY_KG = 1000;
+// Digger hold is counted in kmol blocks. Rank 0 starts at 25.
+export const HOLD_RANKS = [
+  { cost: 0, kmol: 25 },
+  { cost: 100, kmol: 35 },
+  { cost: 250, kmol: 50 },
+  { cost: 500, kmol: 70 },
+];
+export const BASE_HOLD_KMOL = 100;
 
 // Low gravity, strong thrust. Fall speed is capped so landings stay gentle.
 export const GRAVITY = 260;
@@ -63,12 +70,14 @@ export const MARKET_PRICES = {
   Br: 30,
   Ag: 45,
   I: 40,
+  Si: 14,
 };
 
-// Common ion charges. The R&D bench uses these. Fe is null because it varies.
+// Common ion charges. The R&D bench uses these. Fe is 2+ for now.
+// Si is a metalloid and stays off the ionic bench.
 export const ION_CHARGE = {
   Al: 3,
-  Fe: null,
+  Fe: 2,
   Ca: 2,
   Na: 1,
   Mg: 2,
@@ -82,6 +91,7 @@ export const ION_CHARGE = {
   Br: -1,
   Ag: 1,
   I: -1,
+  Si: null,
 };
 
 // Rank 0 is where a new game starts. The next three ranks are the shop.
@@ -108,8 +118,8 @@ export const SOLAR_RANKS = [
 
 // Rank 0 cannot dig basalt. Later ranks dig it and shorten every dig.
 export const DRILL_RANKS = [
-  { cost: 0, note: "no basalt" },
-  { cost: 100, note: "basalt, 15% faster" },
+  { cost: 0, note: "cannot dig basalt" },
+  { cost: 100, note: "digs basalt, 15% faster" },
   { cost: 250, note: "30% faster" },
   { cost: 500, note: "45% faster" },
 ];
@@ -131,7 +141,7 @@ export const MAGMA_HIT = 24;
 export const MAGMA_FLOW = 1.7;
 export const IMPACT_SAFE = 110;
 
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 export const SAVE_KEY = "assay-pod-save";
 
 export const MARKET_TITLE = 28;
@@ -161,9 +171,14 @@ export const DIG_TIME = {
   ore: 0.9,
 };
 
-// Gray rock only. 100 blocks bank into one silicate block.
-export const SILICATE_PER_ROCK = 0.01;
-export const SILICATE_PER_BLOCK = 1;
+// Gray rock only. 25 blocks make 1 kmol of crude silicate.
+export const SILICATE_PER_ROCK = 0.04;
+
+// Smelter: 4 crude silicate become 1 Si + 2 O. One kmol is slag.
+export const SMELTER_BATCH = 4;
+export const SMELTER_TIME = 4;
+export const SMELTER_DRAW = 10;
+export const SMELTER_FLOOR = 50;
 
 export const FONT =
   'system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
@@ -227,4 +242,5 @@ export const ORE_STYLE = {
   Br: { fill: "#D55E00", ink: "#ffffff" },
   Ag: { fill: "#0072B2", ink: "#ffffff" },
   I: { fill: "#CC79A7", ink: "#000000" },
+  Si: { fill: "#0072B2", ink: "#F0E442" },
 };

@@ -97,7 +97,16 @@ export const ELEMENT_CARDS = {
     mass: "55.85",
     oxidation: "+3, +2",
     stp: "A shiny gray metal that's magnetic and rusts in moist air.",
-    matters: "Making steel for buildings, cars, and tools. Iron in hemoglobin carries oxygen in your blood, and Earth's core is mostly iron. (Not on the R&D bench yet, because it forms both 2+ and 3+ ions.)",
+    matters: "Making steel for buildings, cars, and tools. Iron in hemoglobin carries oxygen in your blood, and Earth's core is mostly iron. The R&D bench uses iron(II), the 2+ ion.",
+  },
+  Si: {
+    z: 14,
+    symbol: "Si",
+    name: "Silicon",
+    mass: "28.09",
+    oxidation: "+4, -4",
+    stp: "Hard, brittle blue-gray crystalline metalloid.",
+    matters: "Computer chips, solar panels, glass, and silicone.",
   },
   Zn: {
     z: 30,

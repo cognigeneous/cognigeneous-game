@@ -7,9 +7,10 @@
  * Order and bands follow approximate abundance in Earth's crust, as a
  * play simplification: common elements sit shallower, rarer ones deeper.
  * chance is the per-tile odds inside that band (before a deposit spreads).
- * molarMass is kilograms per kilomole. One dug block is 1 kmol,
- * so the mass added to the hold is this number in kilograms.
+ * molarMass is kilograms per kilomole. One dug block is 1 kmol.
+ * The hold is counted in kmol slots, not kilograms.
  * Ion charges live in config and are not used while digging.
+ * Silicon has chance 0: it comes from the smelter, not from ore.
  */
 export const ELEMENTS = [
   { symbol: "Al", name: "Aluminum", molarMass: 26.98, depthMin: 1, depthMax: 20, chance: 0.045 },
@@ -27,6 +28,7 @@ export const ELEMENTS = [
   { symbol: "Br", name: "Bromine", molarMass: 79.90, depthMin: 64, depthMax: 100, chance: 0.012 },
   { symbol: "Ag", name: "Silver", molarMass: 107.87, depthMin: 84, depthMax: 113, chance: 0.008 },
   { symbol: "I", name: "Iodine", molarMass: 126.90, depthMin: 92, depthMax: 113, chance: 0.007 },
+  { symbol: "Si", name: "Silicon", molarMass: 28.09, depthMin: 0, depthMax: 0, chance: 0 },
 ];
 
 export function elementBySymbol(symbol) {
@@ -61,10 +63,12 @@ export function totalCount(counts) {
   return n;
 }
 
-/** Kilograms in the hold. One block of an element is one kilomole. */
-export function holdMass(counts) {
-  let kilos = 0;
+/** One symbol per kmol, grouped by catalog order. */
+export function groupedBlocks(counts) {
+  const blocks = [];
   const rows = listHeld(counts);
-  for (let i = 0; i < rows.length; i++) kilos += rows[i].count * rows[i].molarMass;
-  return Math.round(kilos * 100) / 100;
+  for (let i = 0; i < rows.length; i++) {
+    for (let n = 0; n < rows[i].count; n++) blocks.push(rows[i].symbol);
+  }
+  return blocks;
 }

@@ -1,8 +1,8 @@
-// 8 cation rows by 6 anion columns. One cell per compound in the bench list.
+// 9 cation rows by 6 anion columns. One cell per compound in the bench list.
 import { ION_CHARGE } from "./config.js";
 import { COMPOUNDS } from "./data/compounds.js";
 
-export const CATIONS = ["Li", "Na", "K", "Ag", "Mg", "Ca", "Zn", "Al"];
+export const CATIONS = ["Li", "Na", "K", "Ag", "Mg", "Ca", "Zn", "Fe", "Al"];
 export const ANIONS = ["F", "Cl", "Br", "I", "O", "S"];
 
 export function compoundFor(cation, anion) {
@@ -23,9 +23,9 @@ export function knownTotal(state) {
 }
 
 export function layoutMap(cssW, cssH) {
-  const margin = 20;
-  const head = 72;
-  const foot = 56;
+  const margin = 16;
+  const head = 64;
+  const foot = 48;
   const labelW = 92;
   const cols = ANIONS.length;
   const rows = CATIONS.length;

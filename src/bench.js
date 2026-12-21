@@ -1,7 +1,8 @@
-// R&D bench: one cation, one anion, then the compound's name.
+// R&D bench: one metal, one nonmetal, then the compound's name.
 import { ION_CHARGE, MARKET_PRICES, MESSAGE_TIME } from "./config.js";
 import { COMPOUNDS, compoundByFormula } from "./data/compounds.js";
 import { ELEMENTS, elementBySymbol } from "./data/elements.js";
+import { takeFromBase } from "./hold.js";
 
 export function prettyFormula(formula) {
   return String(formula);
@@ -16,6 +17,7 @@ function normName(text) {
   return String(text || "")
     .toLowerCase()
     .replace(/aluminium/g, "aluminum")
+    .replace(/\(\s*ii\s*\)/g, " ")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -42,14 +44,21 @@ function gcd(a, b) {
   return x || 1;
 }
 
+function stock(state) {
+  return state.baseHold || {};
+}
+
 export function holdCanBench(state) {
-  const ions = ionChoices(state);
+  const metals = cationChoices(state);
+  const nonmetals = anionChoices(state);
+  const bag = stock(state);
   let pos = false;
   let neg = false;
-  for (let i = 0; i < ions.length; i++) {
-    if (!(state.cargo[ions[i]] > 0)) continue;
-    if (ION_CHARGE[ions[i]] > 0) pos = true;
-    else neg = true;
+  for (let i = 0; i < metals.length; i++) {
+    if (bag[metals[i]] > 0) pos = true;
+  }
+  for (let i = 0; i < nonmetals.length; i++) {
+    if (bag[nonmetals[i]] > 0) neg = true;
   }
   return pos && neg;
 }
@@ -72,26 +81,38 @@ export function benchDiagram(state) {
   return { left: left, right: right, note: note };
 }
 
-export function ionChoices(state) {
+function ionChoices(state, sign) {
   const list = [];
   for (let i = 0; i < ELEMENTS.length; i++) {
     const symbol = ELEMENTS[i].symbol;
     const charge = ION_CHARGE[symbol];
     if (typeof charge !== "number") continue;
+    if (sign > 0 && charge <= 0) continue;
+    if (sign < 0 && charge >= 0) continue;
     if (!state.discovered[symbol]) continue;
     list.push(symbol);
   }
   return list;
 }
 
+export function cationChoices(state) {
+  return ionChoices(state, 1);
+}
+
+export function anionChoices(state) {
+  return ionChoices(state, -1);
+}
+
 function pair(state) {
-  const ions = ionChoices(state);
-  if (state.benchA >= ions.length) state.benchA = 0;
-  if (state.benchB >= ions.length) state.benchB = 0;
+  const metals = cationChoices(state);
+  const nonmetals = anionChoices(state);
+  if (state.benchA >= metals.length) state.benchA = 0;
+  if (state.benchB >= nonmetals.length) state.benchB = 0;
   return {
-    ions: ions,
-    a: ions.length ? ions[state.benchA] : null,
-    b: ions.length ? ions[state.benchB] : null,
+    metals: metals,
+    nonmetals: nonmetals,
+    a: metals.length ? metals[state.benchA] : null,
+    b: nonmetals.length ? nonmetals[state.benchB] : null,
   };
 }
 
@@ -134,10 +155,10 @@ export function benchLines(state) {
   const aName = picked.a ? chargeLabel(picked.a) : "none";
   const bName = picked.b ? chargeLabel(picked.b) : "none";
   return [
-    "First ion: " + aName,
-    "Second ion: " + bName,
-    "First count: " + state.benchAN,
-    "Second count: " + state.benchBN,
+    "Metal (+): " + aName,
+    "Nonmetal (−): " + bName,
+    "Metal count: " + state.benchAN,
+    "Nonmetal count: " + state.benchBN,
     "Name: " + state.benchName + (state.benchRow === 4 ? "_" : ""),
   ];
 }
@@ -155,13 +176,14 @@ function clampCount(n) {
 }
 
 export function adjustBench(state, dir) {
-  const ions = ionChoices(state);
+  const picked = pair(state);
   state.benchNote = "";
-  if (!ions.length) return;
   if (state.benchRow === 0) {
-    state.benchA = (state.benchA + dir + ions.length) % ions.length;
+    if (!picked.metals.length) return;
+    state.benchA = (state.benchA + dir + picked.metals.length) % picked.metals.length;
   } else if (state.benchRow === 1) {
-    state.benchB = (state.benchB + dir + ions.length) % ions.length;
+    if (!picked.nonmetals.length) return;
+    state.benchB = (state.benchB + dir + picked.nonmetals.length) % picked.nonmetals.length;
   } else if (state.benchRow === 2) {
     state.benchAN = clampCount(state.benchAN + dir);
   } else if (state.benchRow === 3) {
@@ -175,8 +197,8 @@ export function typeBench(state, key) {
     state.benchName = state.benchName.slice(0, -1);
     return true;
   }
-  if (key === " ") {
-    state.benchName += " ";
+  if (key === " " || key === "(" || key === ")") {
+    state.benchName += key;
     return true;
   }
   if (key.length === 1 && key >= "a" && key <= "z") {
@@ -192,11 +214,6 @@ function say(state, text) {
   state.messageT = MESSAGE_TIME;
 }
 
-function take(state, symbol, count) {
-  state.cargo[symbol] = (state.cargo[symbol] || 0) - count;
-  if (state.cargo[symbol] <= 0) delete state.cargo[symbol];
-}
-
 export function makeCompound(state) {
   const picked = pair(state);
   const a = picked.a;
@@ -209,8 +226,8 @@ export function makeCompound(state) {
   }
   const aCharge = ION_CHARGE[a];
   const bCharge = ION_CHARGE[b];
-  if ((aCharge > 0 && bCharge > 0) || (aCharge < 0 && bCharge < 0)) {
-    say(state, "An ionic compound needs one positive ion (metal) and one negative ion (nonmetal).");
+  if (!(aCharge > 0) || !(bCharge < 0)) {
+    say(state, "Slot 1 is a metal. Slot 2 is a nonmetal.");
     return false;
   }
   const aTot = aCharge * aN;
@@ -235,16 +252,12 @@ export function makeCompound(state) {
     say(state, "That pair is not in the compound list.");
     return false;
   }
-  const haveA = state.cargo[a] || 0;
-  const haveB = state.cargo[b] || 0;
-  if (a === b) {
-    if (haveA < aN + bN) {
-      say(state, "Not enough " + elementBySymbol(a).name + " in the hold.");
-      return false;
-    }
-  } else if (haveA < aN || haveB < bN) {
+  const bag = stock(state);
+  const haveA = bag[a] || 0;
+  const haveB = bag[b] || 0;
+  if (haveA < aN || haveB < bN) {
     const short = haveA < aN ? a : b;
-    say(state, "Not enough " + elementBySymbol(short).name + " in the hold.");
+    say(state, "Not enough " + elementBySymbol(short).name + " in Base Storage.");
     return false;
   }
   if (!normName(state.benchName)) {
@@ -252,8 +265,8 @@ export function makeCompound(state) {
     return false;
   }
   const correct = normName(state.benchName) === normName(compound.name);
-  take(state, a, aN);
-  if (a !== b) take(state, b, bN);
+  takeFromBase(state, a, aN);
+  takeFromBase(state, b, bN);
   if (!state.compounds[compound.formula]) {
     state.compounds[compound.formula] = { correct: 0, mislabeled: 0 };
   }
