@@ -30,7 +30,7 @@ import {
 import { groupedBlocks, totalCount } from "./data/elements.js";
 import { marketRows } from "./market.js";
 import { benchDiagram, benchLines, chargeSummary, holdCanBench } from "./bench.js";
-import { holdCapacity, undeposited } from "./hold.js";
+import { baseUsed, holdCapacity, storageBlocks, undeposited } from "./hold.js";
 import { emptySmelter, smelterStatus } from "./smelter.js";
 import { drawRich, chemWidth } from "./chemText.js";
 import { ANIONS, CATIONS, ionHeader, knownTotal, layoutMap } from "./cmap.js";
@@ -621,9 +621,79 @@ function drawKmolBlock(ctx, symbol, x, y, size, known) {
 }
 
 function drawKmolGrid(ctx, x, y, w, counts, capacity, discovered, maxY) {
-  const blocks = groupedBlocks(counts || {});
+  const blocks = groupedBlocks(counts || {}).map(function (symbol) {
+    return { kind: "el", symbol: symbol };
+  });
+  return drawSlotGrid(ctx, x, y, w, blocks, capacity, discovered, maxY);
+}
+
+function drawHalfMark(ctx, symbol, x, y, size, known) {
+  if (!known) return;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, y, size, size);
+  ctx.clip();
+  ctx.translate(x, y);
+  ctx.scale(size / TILE, size / TILE);
+  const style = ORE_STYLE[symbol] || { fill: "#888888", ink: "#000000" };
+  ctx.strokeStyle = style.ink;
+  ctx.fillStyle = style.ink;
+  ctx.lineWidth = 2;
+  drawOreMark(ctx, symbol, 0, 0);
+  ctx.restore();
+}
+
+function drawCompoundBlock(ctx, block, x, y, size) {
+  const left = ORE_STYLE[block.cation] || { fill: "#888888", ink: "#000000" };
+  const right = ORE_STYLE[block.anion] || { fill: "#888888", ink: "#000000" };
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, y, size, size);
+  ctx.clip();
+  ctx.fillStyle = left.fill;
+  ctx.fillRect(x, y, size / 2, size);
+  ctx.fillStyle = right.fill;
+  ctx.fillRect(x + size / 2, y, size / 2, size);
+  ctx.restore();
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, y, size / 2, size);
+  ctx.clip();
+  drawHalfMark(ctx, block.cation, x, y, size, true);
+  ctx.restore();
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x + size / 2, y, size / 2, size);
+  ctx.clip();
+  drawHalfMark(ctx, block.anion, x, y, size, true);
+  ctx.restore();
+
+  const formula = block.formula;
+  let font = Math.max(9, Math.floor(size * 0.38));
+  let width = chemWidth(ctx, formula, font);
+  while (font > 8 && width > size - 4) {
+    font -= 1;
+    width = chemWidth(ctx, formula, font);
+  }
+  const pillW = Math.min(size - 2, Math.ceil(width + 6));
+  const pillH = Math.max(11, font + 4);
+  const px = x + (size - pillW) / 2;
+  const py = y + (size - pillH) / 2;
+  ctx.fillStyle = "#07090e";
+  ctx.fillRect(px, py, pillW, pillH);
+  ctx.strokeStyle = block.mislabeled ? "#F0E442" : "#ffffff";
+  ctx.lineWidth = 1;
+  ctx.strokeRect(px + 0.5, py + 0.5, pillW - 1, pillH - 1);
+  drawRich(ctx, x + size / 2, py + 1, formula, font, "#ffffff", "center");
+  ctx.strokeStyle = block.mislabeled ? "#F0E442" : "#ffffff";
+  ctx.lineWidth = 1;
+  ctx.strokeRect(x + 0.5, y + 0.5, size - 1, size - 1);
+}
+
+function drawSlotGrid(ctx, x, y, w, blocks, capacity, discovered, maxY, maxSize) {
   const gap = 2;
-  const size = Math.max(16, Math.min(22, Math.floor((w + gap) / Math.max(10, Math.ceil(capacity / 4))) - gap));
+  const capSize = maxSize || 22;
+  const size = Math.max(16, Math.min(capSize, Math.floor((w + gap) / Math.max(10, Math.ceil(capacity / 4))) - gap));
   const cols = Math.max(1, Math.floor((w + gap) / (size + gap)));
   const rows = Math.ceil(capacity / cols);
   for (let i = 0; i < capacity; i++) {
@@ -633,8 +703,9 @@ function drawKmolGrid(ctx, x, y, w, counts, capacity, discovered, maxY) {
     const by = y + row * (size + gap);
     if (by + size > maxY) break;
     if (i < blocks.length) {
-      const symbol = blocks[i];
-      drawKmolBlock(ctx, symbol, bx, by, size, !!(discovered && discovered[symbol]));
+      const block = blocks[i];
+      if (block.kind === "compound") drawCompoundBlock(ctx, block, bx, by, size);
+      else drawKmolBlock(ctx, block.symbol, bx, by, size, !!(discovered && discovered[block.symbol]));
     } else {
       ctx.fillStyle = "#1c1f28";
       ctx.fillRect(bx, by, size, size);
@@ -644,6 +715,10 @@ function drawKmolGrid(ctx, x, y, w, counts, capacity, discovered, maxY) {
     }
   }
   return y + rows * (size + gap);
+}
+
+function drawStorageGrid(ctx, state, x, y, w, maxY) {
+  return drawSlotGrid(ctx, x, y, w, storageBlocks(state), BASE_HOLD_KMOL, state.discovered, maxY, 28);
 }
 
 function drawHud(ctx, state, viewW, cssH, hudW) {
@@ -685,6 +760,14 @@ function drawHud(ctx, state, viewW, cssH, hudW) {
   const fuelColor = fuelRatio > 0.5 ? COLOR.fuelOk : fuelRatio > 0.25 ? COLOR.fuelMid : COLOR.fuelLow;
   drawMeter(ctx, left, y, inner, fuelRatio, fuelColor);
   y += 28;
+  const shieldMax = state.shieldMax || 0;
+  const shieldN = Math.max(0, Math.round(state.shield || 0));
+  setFont(ctx, HUD_FONT, true);
+  ctx.fillStyle = "#ffffff";
+  ctx.fillText("Shield " + shieldN + " / " + shieldMax, left, y);
+  y += HUD_LINE - 6;
+  drawMeter(ctx, left, y, inner, shieldMax ? shieldN / shieldMax : 0, COLOR.shield);
+  y += 28;
   const hullN = Math.max(0, Math.round(state.hull || 0));
   setFont(ctx, HUD_FONT, true);
   ctx.fillStyle = "#ffffff";
@@ -706,7 +789,7 @@ function drawHud(ctx, state, viewW, cssH, hudW) {
   ctx.fillStyle = "#ffffff";
   ctx.fillText("Crude silicate: " + (state.silicate || 0).toFixed(2) + " kmol", left, y);
   y += HUD_LINE - 2;
-  ctx.fillText("Base Storage " + totalCount(state.baseHold || {}) + " / " + BASE_HOLD_KMOL + " kmol", left, y);
+  ctx.fillText("Base Storage " + baseUsed(state) + " / " + BASE_HOLD_KMOL + " kmol", left, y);
   y += HUD_LINE;
 
   const baseMax = state.baseEnergyMax || 1;
@@ -769,6 +852,13 @@ export function draw(ctx, cssW, cssH, dpr, state) {
   drawLabels(ctx, camX, camY);
   drawParticles(ctx, state, camX, camY);
   drawPod(ctx, state, camX, camY);
+  if (state.shieldFlash > 0) {
+    const p = state.player;
+    ctx.globalAlpha = Math.min(0.7, state.shieldFlash * 2);
+    ctx.fillStyle = COLOR.shield;
+    ctx.fillRect(p.x - camX - 18, p.y - camY - 20, 36, 40);
+    ctx.globalAlpha = 1;
+  }
   if (state.flash > 0) {
     const p = state.player;
     ctx.globalAlpha = Math.min(0.7, state.flash * 2);
@@ -779,7 +869,7 @@ export function draw(ctx, cssW, cssH, dpr, state) {
   for (let i = 0; i < (state.floaters || []).length; i++) {
     const mote = state.floaters[i];
     setFont(ctx, 20, true);
-    ctx.fillStyle = "#D55E00";
+    ctx.fillStyle = mote.kind === "shield" ? COLOR.shield : "#D55E00";
     ctx.textAlign = "center";
     ctx.fillText("-" + mote.n, mote.x - camX, mote.y - camY);
   }
@@ -847,22 +937,13 @@ function drawMarket(ctx, cssW, cssH, state) {
   ctx.fillText(note, x + 24, ty);
   ty += MARKET_LINE;
 
-  const storeUsed = totalCount(state.baseHold || {});
+  const storeUsed = baseUsed(state);
   setFont(ctx, 20, true);
   ctx.fillStyle = "#ffffff";
   ctx.fillText("Base Storage " + storeUsed + " / " + BASE_HOLD_KMOL + " kmol", x + 24, ty);
   ty += 24;
-  const storeBottom = drawKmolGrid(
-    ctx,
-    x + 24,
-    ty,
-    panelW - 48,
-    state.baseHold || {},
-    BASE_HOLD_KMOL,
-    state.discovered,
-    ty + 90
-  );
-  ty = Math.min(storeBottom, ty + 90) + 6;
+  const storeBottom = drawStorageGrid(ctx, state, x + 24, ty, panelW - 48, ty + 110);
+  ty = Math.min(storeBottom, ty + 110) + 6;
 
   const smelter = state.smelter || emptySmelter();
   setFont(ctx, 20, true);
@@ -929,10 +1010,10 @@ function drawMarket(ctx, cssW, cssH, state) {
 function drawBench(ctx, cssW, cssH, state) {
   ctx.fillStyle = "rgba(12, 18, 32, 0.78)";
   ctx.fillRect(0, 0, cssW, cssH);
-  const margin = 36;
+  const margin = 16;
   const panelW = Math.min(1200, Math.max(320, cssW - margin * 2));
+  const panelH = cssH - margin * 2;
   const lines = benchLines(state);
-  const panelH = Math.min(cssH - 24, Math.max(520, 18 + MARKET_TITLE + 16 + MARKET_LINE * (lines.length + 5) + 36));
   const x = Math.round((cssW - panelW) / 2);
   const y = Math.round((cssH - panelH) / 2);
   ctx.fillStyle = COLOR.hud;
@@ -941,12 +1022,12 @@ function drawBench(ctx, cssW, cssH, state) {
   ctx.lineWidth = 4;
   ctx.strokeRect(x + 2, y + 2, panelW - 4, panelH - 4);
 
-  let ty = y + 18;
+  let ty = y + 14;
   setFont(ctx, MARKET_TITLE, true);
   ctx.fillStyle = "#ffffff";
   ctx.textAlign = "left";
   ctx.fillText("R&D bench", x + 24, ty);
-  ty += MARKET_TITLE + 10;
+  ty += MARKET_TITLE + 8;
 
   const chargeInk = "#ffffff";
   drawRich(ctx, x + 24, ty, chargeSummary(state), MARKET_FONT, chargeInk, "left");
@@ -957,9 +1038,10 @@ function drawBench(ctx, cssW, cssH, state) {
     drawRich(ctx, x + 24, ty, state.benchNote, MARKET_FONT, "#111111", "left");
     ty += MARKET_LINE;
   }
-  ty += 8;
+  ty += 6;
 
   const textW = Math.min(520, panelW - 48);
+  const lineTop = ty;
   for (let i = 0; i < lines.length; i++) {
     const selected = i === state.benchRow;
     const label = selected ? "Selected. " + lines[i] : lines[i];
@@ -971,14 +1053,21 @@ function drawBench(ctx, cssW, cssH, state) {
     drawRich(ctx, x + 24, ty, label, MARKET_FONT, ink, "left");
     ty += MARKET_LINE;
   }
-  drawBonds(ctx, state, x + textW + 36, y + 70, panelW - textW - 60, panelH - 100);
+  const bondH = Math.max(80, ty - lineTop);
+  drawBonds(ctx, state, x + textW + 36, lineTop - 8, panelW - textW - 60, bondH);
 
-  ty += 8;
+  ty += 4;
+  setFont(ctx, 20, true);
+  ctx.fillStyle = "#ffffff";
+  ctx.fillText("Base Storage " + baseUsed(state) + " / " + BASE_HOLD_KMOL + " kmol", x + 24, ty);
+  ty += 24;
+  const storeMax = y + panelH - 56;
+  drawStorageGrid(ctx, state, x + 24, ty, panelW - 48, storeMax);
+
   setFont(ctx, MARKET_FONT, true);
   ctx.fillStyle = "#ffffff";
-  ctx.fillText("Up or Down moves. Left or Right changes the ion or count.", x + 24, ty);
-  ty += MARKET_LINE;
-  ctx.fillText("Type the name, then Enter. Esc closes.", x + 24, ty);
+  ctx.fillText("Up or Down moves. Left or Right changes the ion or count.", x + 24, y + panelH - 48);
+  ctx.fillText("Type the name, then Enter. Esc closes.", x + 24, y + panelH - 24);
 }
 
 function drawCompoundStock(ctx, state, x, y, limit) {

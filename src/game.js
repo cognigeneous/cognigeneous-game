@@ -11,7 +11,6 @@ import {
   MAGMA_HIT,
   MAGMA_TOUCH,
   ROCK_TIME,
-  SHIELD_MULT,
   DOWN_BOOST,
   GRAVITY,
   MAX_FALL,
@@ -91,8 +90,11 @@ export function newRun() {
     credits: 0,
     upgrades: { fuelCell: 0, baseStorage: 0, solar: 0, drill: 0, shield: 0, hold: 0 },
     hull: HULL_MAX,
+    shield: 0,
+    shieldMax: 0,
     hints: {},
     flash: 0,
+    shieldFlash: 0,
     floaters: [],
     magmaAcc: 0,
     solarRate: SOLAR_RATE,
@@ -321,7 +323,7 @@ function blockedHint(state, keys) {
   if (tile.t === "basalt") hintOnce(state, "basalt", "Basalt: buy a Drill Bit upgrade to dig it");
   else if (tile.t === "nickel") {
     hintOnce(state, "nickel", "Iron-nickel: too tough to drill. A melting tool is coming later.");
-  } else if (tile.t === "magma") hintOnce(state, "magma", "Magma: hot! It damages your hull.");
+  } else if (tile.t === "magma") hintOnce(state, "magma", "Magma: hot! It damages your shield, then your hull.");
 }
 
 function hintOnce(state, key, text) {
@@ -332,25 +334,40 @@ function hintOnce(state, key, text) {
   state.burstT = 0.75;
 }
 
-function shieldMult(state) {
-  return SHIELD_MULT[state.upgrades.shield || 0] || 1;
-}
-
 function hurt(state, raw) {
-  const amount = Math.max(1, Math.round(raw * shieldMult(state)));
-  state.hull -= amount;
-  state.flash = 0.28;
-  state.floaters.push({
-    n: amount,
-    x: state.player.x,
-    y: state.player.y - 24,
-    ttl: 0.7,
-  });
+  const amount = Math.max(1, Math.round(raw));
+  let left = amount;
+  const shield = Math.max(0, state.shield || 0);
+  if (shield > 0) {
+    const absorbed = Math.min(shield, left);
+    state.shield = shield - absorbed;
+    left -= absorbed;
+    state.shieldFlash = 0.28;
+    state.floaters.push({
+      n: absorbed,
+      kind: "shield",
+      x: state.player.x,
+      y: state.player.y - 28,
+      ttl: 0.7,
+    });
+  }
+  if (left > 0) {
+    state.hull -= left;
+    state.flash = 0.28;
+    state.floaters.push({
+      n: left,
+      kind: "hull",
+      x: state.player.x,
+      y: state.player.y - 16,
+      ttl: 0.7,
+    });
+  }
   if (state.hull <= 0) breach(state);
 }
 
 function breach(state) {
   state.hull = HULL_TOW;
+  state.shield = 0;
   state.cargo = {};
   state.silicate = 0;
   state.player.x = spawnPlayer().x;
@@ -384,7 +401,7 @@ function magmaPress(state, dir) {
   if (!againstCell(state.player, dir, at.tx, at.ty)) return false;
   if (state.time - (state.magmaHitAt || -9) < 0.45) return true;
   state.magmaHitAt = state.time;
-  hintOnce(state, "magma", "Magma: hot! It damages your hull.");
+  hintOnce(state, "magma", "Magma: hot! It damages your shield, then your hull.");
   hurt(state, MAGMA_HIT);
   return true;
 }
@@ -406,7 +423,7 @@ function touchesMagma(state) {
 
 function tickMagmaTouch(state, dt) {
   if (!touchesMagma(state)) return;
-  hintOnce(state, "magma", "Magma: hot! It damages your hull.");
+  hintOnce(state, "magma", "Magma: hot! It damages your shield, then your hull.");
   state.heat = (state.heat || 0) + MAGMA_TOUCH * dt;
   if (state.heat < 1) return;
   const n = Math.floor(state.heat);
@@ -620,6 +637,13 @@ function tickEnergy(state, docked, dt) {
     state.baseEnergy -= give;
     state.fuel += give;
   }
+  const shieldMax = state.shieldMax || 0;
+  const shieldRoom = shieldMax - (state.shield || 0);
+  const shieldGive = Math.min(PAD_TRANSFER_RATE * dt, state.baseEnergy, shieldRoom > 0 ? shieldRoom : 0);
+  if (shieldGive > 0) {
+    state.baseEnergy -= shieldGive;
+    state.shield = (state.shield || 0) + shieldGive;
+  }
   const empty = state.baseEnergy <= 0.05;
   if ((before > 0.05 && empty) || (empty && state.fuel < state.maxFuel - 0.2 && !state.wasDocked)) {
     note(state, "Solar panels are recharging the base.");
@@ -691,6 +715,7 @@ export function step(state, keys, dt) {
   tickMagmaTouch(state, dt);
   tickMagmaFlow(state, dt);
   if (state.flash > 0) state.flash -= dt;
+  if (state.shieldFlash > 0) state.shieldFlash -= dt;
   const nextFloat = [];
   for (let i = 0; i < state.floaters.length; i++) {
     const mote = state.floaters[i];
@@ -910,6 +935,7 @@ function restartRun(state) {
   const kept = captureSave(state);
   const next = beginRun();
   applySave(next, kept, true);
+  next.shield = 0;
   return next;
 }
 

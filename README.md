@@ -4,7 +4,7 @@ A keyboard mining game for high school chemistry. You pilot a drill pod down thr
 
 The on-screen title is the `GAME_TITLE` constant in `src/config.js`. It is a working title; the final name is not decided.
 
-Ore identity lives in `src/data/elements.js`, so that list can be reviewed on its own. The base market sells ore from Base Storage for credits and sells a bigger fuel cell, a larger digger hold, more base energy, a faster solar rate, a drill bit, and a shield. The R&D bench makes ionic compounds from Base Storage. The smelter turns crude silicate into silicon and oxygen.
+Ore identity lives in `src/data/elements.js`, so that list can be reviewed on its own. The base market sells ore from Base Storage for credits and sells a bigger fuel cell, a larger digger hold, more base energy, a faster solar rate, a drill bit, and a shield meter. The R&D bench makes ionic compounds from Base Storage. The smelter turns crude silicate into silicon and oxygen.
 
 ## How to play
 
@@ -20,7 +20,8 @@ Arrow keys or W A S D. The same keys do both jobs away from the pad. The sidebar
 - On the pad, press D to deposit the haul. Ore moves into Base Storage (100 kmol). Crude silicate goes to the smelter. If Base Storage is full, leftover ore stays in the pod.
 - On the pad, press M or Enter to open the base market. Up and Down, or W and S, move through the list. Enter sells or buys. Esc closes the market. The market sells ore from Base Storage, not from the pod. Crafted compounds sell here too. Each upgrade has three levels.
 - The smelter runs while you play. Every 4 kmol of crude silicate become 1 kmol silicon and 2 kmol oxygen, using base energy. It pauses at 50 base energy or below. Open the market with M, then Collect to move Si and O into Base Storage.
-- On the pad, press B to open the R&D bench. Slot 1 is a metal. Slot 2 is a nonmetal. Ingredients come from Base Storage. Iron is used as Fe²⁺.
+- On the pad, press B to open the R&D bench. Slot 1 is a metal. Slot 2 is a nonmetal. Ingredients come from Base Storage. Iron is used as Fe²⁺. The bench shows Base Storage, including crafted compound blocks. Each compound takes one Base Storage slot.
+- Hull starts at 100. A Shield upgrade adds a separate shield meter: 40, 80, then 130. Damage hits the shield first. The pad recharges the shield from base energy. Hull repair still costs credits.
 - Credits, Base Storage, the smelter, discoveries, upgrades, and base energy are saved in this browser when you dock and when the market closes. New game, inside the market, clears that save after a confirm step. Ore still in the pod hold is not saved.
 - At 0 fuel away from the pad, the pod is stranded. Press R to start another dive. R keeps credits, discoveries, upgrades, Base Storage, and the smelter.
 - The map is built from a fixed seed. Reloading restores the save and rebuilds that same asteroid.

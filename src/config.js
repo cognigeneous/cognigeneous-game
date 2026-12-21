@@ -126,12 +126,11 @@ export const DRILL_RANKS = [
 export const DRILL_MULT = [1, 0.85, 0.7, 0.55];
 
 export const SHIELD_RANKS = [
-  { cost: 0, note: "full damage" },
-  { cost: 100, note: "25% less damage" },
-  { cost: 250, note: "45% less damage" },
-  { cost: 500, note: "65% less damage" },
+  { cost: 0, shield: 0 },
+  { cost: 100, shield: 40 },
+  { cost: 250, shield: 80 },
+  { cost: 500, shield: 130 },
 ];
-export const SHIELD_MULT = [1, 0.75, 0.55, 0.35];
 
 export const ROCK_TIME = [0.4, 0.6, 0.85];
 export const HULL_MAX = 100;
@@ -141,7 +140,7 @@ export const MAGMA_HIT = 24;
 export const MAGMA_FLOW = 1.7;
 export const IMPACT_SAFE = 110;
 
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 export const SAVE_KEY = "assay-pod-save";
 
 export const MARKET_TITLE = 28;
@@ -199,6 +198,7 @@ export const COLOR = {
   magma: "#D55E00",
   magmaHot: "#E69F00",
   hull: "#D55E00",
+  shield: "#56B4E9",
   hard: "#3a3a3a",
   hardStripe: "#f2f2f2",
   bedrock: "#101010",
