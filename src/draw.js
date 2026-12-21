@@ -15,7 +15,9 @@ import {
   SURFACE_ROW,
   TILE,
   SOLAR_RATE,
-  HOLD_CAPACITY_KG,
+  BASE_HOLD_KMOL,
+  SMELTER_BATCH,
+  SMELTER_TIME,
   HUD_TITLE,
   HUD_FONT,
   HUD_LINE,
@@ -25,9 +27,11 @@ import {
   MARKET_LINE,
   MARKET_TITLE,
 } from "./config.js";
-import { holdMass, listHeld } from "./data/elements.js";
+import { groupedBlocks, totalCount } from "./data/elements.js";
 import { marketRows } from "./market.js";
 import { benchDiagram, benchLines, chargeSummary, holdCanBench } from "./bench.js";
+import { holdCapacity, undeposited } from "./hold.js";
+import { emptySmelter, smelterStatus } from "./smelter.js";
 import { drawRich, chemWidth } from "./chemText.js";
 import { ANIONS, CATIONS, ionHeader, knownTotal, layoutMap } from "./cmap.js";
 import { ELEMENT_CARDS } from "./data/elementCards.js";
@@ -301,6 +305,15 @@ function drawOreMark(ctx, symbol, sx, sy) {
     ctx.lineTo(sx + 15, sy + TILE - 15);
     ctx.moveTo(sx + TILE - 7, sy + TILE - 7);
     ctx.lineTo(sx + TILE - 15, sy + TILE - 15);
+    ctx.stroke();
+  } else if (symbol === "Si") {
+    ctx.moveTo(cx, sy + 5);
+    ctx.lineTo(sx + TILE - 7, sy + 13);
+    ctx.lineTo(sx + TILE - 7, sy + TILE - 13);
+    ctx.lineTo(cx, sy + TILE - 5);
+    ctx.lineTo(sx + 7, sy + TILE - 13);
+    ctx.lineTo(sx + 7, sy + 13);
+    ctx.closePath();
     ctx.stroke();
   }
 }
@@ -582,33 +595,55 @@ function drawMeter(ctx, x, y, w, ratio, fill) {
   ctx.strokeRect(x + 1, y + 1, w - 2, 20);
 }
 
-// Every carried stack is drawn. maxY stops the list only when it would run into the hint.
-function drawCountList(ctx, x, y, counts, maxY, discovered, line) {
-  const rows = listHeld(counts);
-  const step = line || HUD_LINE;
-  setFont(ctx, HUD_FONT, false);
-  if (!rows.length) {
-    if (y + step > maxY) return y;
-    ctx.fillStyle = "#ffffff";
-    ctx.fillText("none yet", x, y);
-    return y + step;
+function drawKmolBlock(ctx, symbol, x, y, size, known) {
+  const style = ORE_STYLE[symbol] || { fill: "#888888", ink: "#000000" };
+  ctx.fillStyle = known ? style.fill : "#555555";
+  ctx.fillRect(x, y, size, size);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, y, size, size);
+  ctx.clip();
+  ctx.translate(x, y);
+  ctx.scale(size / TILE, size / TILE);
+  ctx.strokeStyle = known ? style.ink : "#ffffff";
+  ctx.fillStyle = known ? style.ink : "#ffffff";
+  ctx.lineWidth = 2;
+  if (known) drawOreMark(ctx, symbol, 0, 0);
+  ctx.restore();
+  ctx.fillStyle = known ? style.ink : "#ffffff";
+  ctx.font = "bold " + Math.max(9, Math.floor(size * 0.42)) + "px " + FONT;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(known ? symbol : "?", x + size / 2, y + size / 2 + 0.5);
+  ctx.strokeStyle = "#ffffff";
+  ctx.lineWidth = 1;
+  ctx.strokeRect(x + 0.5, y + 0.5, size - 1, size - 1);
+}
+
+function drawKmolGrid(ctx, x, y, w, counts, capacity, discovered, maxY) {
+  const blocks = groupedBlocks(counts || {});
+  const gap = 2;
+  const size = Math.max(16, Math.min(22, Math.floor((w + gap) / Math.max(10, Math.ceil(capacity / 4))) - gap));
+  const cols = Math.max(1, Math.floor((w + gap) / (size + gap)));
+  const rows = Math.ceil(capacity / cols);
+  for (let i = 0; i < capacity; i++) {
+    const col = i % cols;
+    const row = Math.floor(i / cols);
+    const bx = x + col * (size + gap);
+    const by = y + row * (size + gap);
+    if (by + size > maxY) break;
+    if (i < blocks.length) {
+      const symbol = blocks[i];
+      drawKmolBlock(ctx, symbol, bx, by, size, !!(discovered && discovered[symbol]));
+    } else {
+      ctx.fillStyle = "#1c1f28";
+      ctx.fillRect(bx, by, size, size);
+      ctx.strokeStyle = "#6a6a6a";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(bx + 0.5, by + 0.5, size - 1, size - 1);
+    }
   }
-  for (let i = 0; i < rows.length; i++) {
-    if (y + HUD_FONT > maxY) break;
-    const row = rows[i];
-    const known = discovered && discovered[row.symbol];
-    const kilos = Math.round(row.count * row.molarMass * 100) / 100;
-    ctx.fillStyle = "#ffffff";
-    ctx.fillText(
-      known
-        ? row.symbol + "  " + row.count + " kmol  " + kilos.toFixed(2) + " kg"
-        : "? " + row.count + " kmol",
-      x,
-      y
-    );
-    y += step;
-  }
-  return y;
+  return y + rows * (size + gap);
 }
 
 function drawHud(ctx, state, viewW, cssH, hudW) {
@@ -632,7 +667,7 @@ function drawHud(ctx, state, viewW, cssH, hudW) {
   ctx.fillText("Map seed " + state.world.seed, left, y);
   y += HUD_LINE;
 
-  const hints = ["Arrows or WASD. Up thrusts.", "M market. B bench. T table. C map."];
+  const hints = ["Arrows or WASD. Up thrusts.", "D deposit. M market. B bench.", "T table. C map."];
   const hintTop = cssH - 12 - hints.length * HUD_LINE;
 
   const fuelN = state.fuel <= 0 ? 0 : Math.ceil(state.fuel - 1e-6);
@@ -658,15 +693,21 @@ function drawHud(ctx, state, viewW, cssH, hudW) {
   drawMeter(ctx, left, y, inner, hullN / 100, COLOR.hull);
   y += 28;
 
-  const cargoG = holdMass(state.cargo);
-  const capacity = state.holdCapacityKg || HOLD_CAPACITY_KG;
+  const used = totalCount(state.cargo);
+  const capacity = state.holdCapacity || holdCapacity(state);
   setFont(ctx, HUD_FONT, true);
   ctx.fillStyle = "#ffffff";
   ctx.textAlign = "left";
-  ctx.fillText("Cargo: " + cargoG.toFixed(2) + " / " + capacity + " kg", left, y);
-  y += HUD_LINE - 6;
-  drawMeter(ctx, left, y, inner, cargoG / capacity, COLOR.cargo);
-  y += 28;
+  ctx.fillText("Hold " + used + " / " + capacity + " kmol", left, y);
+  y += HUD_LINE - 4;
+  y = drawKmolGrid(ctx, left, y, inner, state.cargo, capacity, state.discovered, hintTop - 120);
+  y += 6;
+  setFont(ctx, HUD_FONT, true);
+  ctx.fillStyle = "#ffffff";
+  ctx.fillText("Crude silicate: " + (state.silicate || 0).toFixed(2) + " kmol", left, y);
+  y += HUD_LINE - 2;
+  ctx.fillText("Base Storage " + totalCount(state.baseHold || {}) + " / " + BASE_HOLD_KMOL + " kmol", left, y);
+  y += HUD_LINE;
 
   const baseMax = state.baseEnergyMax || 1;
   const baseN = Math.max(0, Math.min(baseMax, Math.floor(state.baseEnergy + 1e-4)));
@@ -684,34 +725,9 @@ function drawHud(ctx, state, viewW, cssH, hudW) {
   y += HUD_LINE - 2;
   ctx.fillText("Credits: " + state.credits, left, y);
   y += HUD_LINE - 2;
-  ctx.fillText("Silicate: " + state.silicate.toFixed(2), left, y);
-  y += HUD_LINE - 2;
-  ctx.fillText("Silicate banked: " + state.silicateBanked.toFixed(2), left, y);
-  y += HUD_LINE - 2;
-  ctx.fillText("Silicate blocks: " + state.silicateBlocks, left, y);
-  y += HUD_LINE - 2;
   ctx.fillText("Depth  " + state.depth + " m", left, y);
   y += HUD_LINE;
   y = drawCompoundStock(ctx, state, left, y, hintTop);
-
-  setFont(ctx, HUD_FONT, true);
-  ctx.fillStyle = "#ffffff";
-  ctx.fillText("In the hold", left, y);
-  y += HUD_LINE - 2;
-  const held = listHeld(state.cargo);
-  const room = hintTop - 8 - y;
-  const holdLine = held.length
-    ? Math.min(HUD_LINE, Math.max(HUD_FONT + 2, Math.floor(room / held.length)))
-    : HUD_LINE;
-  y = drawCountList(ctx, left, y, state.cargo, hintTop - 4, state.discovered, holdLine);
-  y += 4;
-  if (y + HUD_LINE <= hintTop - 4) {
-    setFont(ctx, HUD_FONT, true);
-    ctx.fillStyle = "#ffffff";
-    ctx.fillText("Delivered", left, y);
-    y += HUD_LINE - 2;
-    drawCountList(ctx, left, y, state.delivered, hintTop - 4, state.discovered, HUD_LINE - 2);
-  }
 
   let cy = hintTop;
   for (let i = 0; i < hints.length; i++) {
@@ -774,13 +790,15 @@ export function draw(ctx, cssW, cssH, dpr, state) {
   drawHud(ctx, state, viewW, cssH, hudW);
   if (
     state.docked &&
-    holdCanBench(state) &&
     !state.marketOpen &&
     !state.benchOpen &&
     !state.tableOpen &&
     !state.mapOpen
   ) {
-    drawPadHint(ctx, viewW, viewH);
+    const hints = [];
+    if (undeposited(state)) hints.push("Press D to deposit haul");
+    if (holdCanBench(state)) hints.push("Press B to make compounds");
+    if (hints.length) drawPadHint(ctx, viewW, viewH, hints.join("   "));
   }
   if (state.marketOpen) drawMarket(ctx, cssW, cssH, state);
   if (state.benchOpen) drawBench(ctx, cssW, cssH, state);
@@ -793,12 +811,9 @@ function drawMarket(ctx, cssW, cssH, state) {
   ctx.fillRect(0, 0, cssW, cssH);
 
   const rows = marketRows(state);
-  const margin = 36;
-  const panelW = Math.min(1040, Math.max(320, cssW - margin * 2));
-  const headerH = 18 + MARKET_TITLE + 8 + MARKET_LINE + MARKET_LINE + 12;
-  const footerH = MARKET_LINE + 28;
-  const listH = Math.max(1, rows.length) * MARKET_LINE;
-  const panelH = Math.min(cssH - margin * 2, headerH + listH + footerH);
+  const margin = 16;
+  const panelW = Math.min(1200, Math.max(320, cssW - margin * 2));
+  const panelH = cssH - margin * 2;
   const x = Math.round((cssW - panelW) / 2);
   const y = Math.round((cssH - panelH) / 2);
 
@@ -808,18 +823,18 @@ function drawMarket(ctx, cssW, cssH, state) {
   ctx.lineWidth = 4;
   ctx.strokeRect(x + 2, y + 2, panelW - 4, panelH - 4);
 
-  let ty = y + 18;
+  let ty = y + 14;
   setFont(ctx, MARKET_TITLE, true);
   ctx.fillStyle = "#ffffff";
   ctx.textAlign = "left";
   ctx.fillText("Base market", x + 24, ty);
-  ty += MARKET_TITLE + 8;
+  ty += MARKET_TITLE + 6;
   setFont(ctx, MARKET_FONT, true);
   ctx.fillStyle = "#ffffff";
   ctx.fillText("Credits: " + state.credits, x + 24, ty);
-  ty += MARKET_LINE;
+  ty += MARKET_LINE - 4;
 
-  const note = state.marketNote || "Sell ore from the hold, or buy an upgrade.";
+  const note = state.marketNote || "Deposit ore, sell from Base Storage, or buy an upgrade.";
   const warning = note === "Not enough credits" || note.indexOf("Erase") === 0;
   if (warning) {
     ctx.fillStyle = COLOR.hudLine;
@@ -830,13 +845,56 @@ function drawMarket(ctx, cssW, cssH, state) {
   }
   setFont(ctx, MARKET_FONT, true);
   ctx.fillText(note, x + 24, ty);
-  ty += MARKET_LINE + 8;
+  ty += MARKET_LINE;
 
-  const footer = "Up or Down to move. W or S also move. Enter chooses. Esc closes.";
-  const listBottom = y + panelH - 24 - MARKET_LINE;
+  const storeUsed = totalCount(state.baseHold || {});
+  setFont(ctx, 20, true);
+  ctx.fillStyle = "#ffffff";
+  ctx.fillText("Base Storage " + storeUsed + " / " + BASE_HOLD_KMOL + " kmol", x + 24, ty);
+  ty += 24;
+  const storeBottom = drawKmolGrid(
+    ctx,
+    x + 24,
+    ty,
+    panelW - 48,
+    state.baseHold || {},
+    BASE_HOLD_KMOL,
+    state.discovered,
+    ty + 90
+  );
+  ty = Math.min(storeBottom, ty + 90) + 6;
+
+  const smelter = state.smelter || emptySmelter();
+  setFont(ctx, 20, true);
+  ctx.fillStyle = "#ffffff";
+  ctx.fillText("Smelter", x + 24, ty);
+  ty += 24;
+  setFont(ctx, 20, true);
+  ctx.fillText(
+    "Crude silicate: " + (smelter.crude || 0).toFixed(2) + " kmol.  4 crude silicate → 1 Si + 2 O",
+    x + 24,
+    ty
+  );
+  ty += 24;
+  ctx.fillText("Status: " + smelterStatus(state), x + 24, ty);
+  ty += 24;
+  const batchRatio = (smelter.crude || 0) >= SMELTER_BATCH ? (smelter.t || 0) / SMELTER_TIME : 0;
+  drawMeter(ctx, x + 24, ty, Math.min(280, panelW - 48), batchRatio, COLOR.energy);
+  ty += 28;
+  setFont(ctx, 20, true);
+  ctx.fillStyle = "#ffffff";
+  ctx.fillText(
+    "Output tray: " + (smelter.si || 0) + " Si, " + (smelter.o || 0) + " O. Collect moves them to Base Storage.",
+    x + 24,
+    ty
+  );
+  ty += 28;
+
+  const footer = "Up or Down to move. D deposits. Enter chooses. Click a row. Esc closes.";
+  const listBottom = y + panelH - 20 - MARKET_LINE;
   setFont(ctx, MARKET_FONT, true);
   ctx.fillStyle = "#ffffff";
-  ctx.fillText(footer, x + 24, listBottom + 8);
+  ctx.fillText(footer, x + 24, listBottom + 4);
 
   const listTop = ty;
   const room = Math.max(1, Math.floor((listBottom - listTop) / MARKET_LINE));
@@ -847,9 +905,11 @@ function drawMarket(ctx, cssW, cssH, state) {
     if (start > rows.length - room) start = rows.length - room;
   }
   const maxText = panelW - 48;
+  const hits = [];
   for (let i = start; i < rows.length && i < start + room; i++) {
     const selected = i === state.marketCursor;
     const ry = listTop + (i - start) * MARKET_LINE;
+    hits.push({ index: i, x: x + 16, y: ry - 2, w: panelW - 32, h: MARKET_LINE - 2 });
     const label = selected ? "Selected. " + rows[i].label : rows[i].label;
     if (selected) {
       ctx.fillStyle = COLOR.hudLine;
@@ -863,6 +923,7 @@ function drawMarket(ctx, cssW, cssH, state) {
     const ink = selected ? "#111111" : "#ffffff";
     drawRich(ctx, x + 24, ry, label, size, ink, "left");
   }
+  state.marketHits = hits;
 }
 
 function drawBench(ctx, cssW, cssH, state) {
@@ -943,8 +1004,7 @@ function drawCompoundStock(ctx, state, x, y, limit) {
   return y;
 }
 
-function drawPadHint(ctx, viewW, viewH) {
-  const text = "Press B to make compounds";
+function drawPadHint(ctx, viewW, viewH, text) {
   setFont(ctx, 20, true);
   const width = ctx.measureText(text).width + 28;
   const x = Math.round((viewW - width) / 2);
@@ -1061,7 +1121,7 @@ function drawCompoundMap(ctx, cssW, cssH, state) {
   ctx.fillStyle = "#ffffff";
   ctx.textAlign = "left";
   ctx.fillText("Compound map", 20, 16);
-  ctx.fillText("Known " + knownTotal(state) + " / 48", 240, 16);
+  ctx.fillText("Known " + knownTotal(state) + " / 54", 240, 16);
   ctx.fillText("T periodic table", 460, 16);
   const discovered = state.discovered || {};
   const known = state.knownCompounds || {};
@@ -1092,16 +1152,17 @@ function drawCompoundMap(ctx, cssW, cssH, state) {
       ctx.fillStyle = "#e6e6e6";
       ctx.fillText("?", cell.x + 10, cell.y + 8);
     } else if (!isKnown) {
-      setFont(ctx, 16, true);
+      const readySize = cell.h >= 52 ? 16 : 13;
+      setFont(ctx, readySize, true);
       ctx.fillStyle = "#F0E442";
-      ctx.fillText("Build at", cell.x + 6, cell.y + 6);
-      ctx.fillText("R&D Bench (B)", cell.x + 6, cell.y + 24);
+      ctx.fillText("Build at", cell.x + 6, cell.y + 4);
+      ctx.fillText("R&D Bench (B)", cell.x + 6, cell.y + 4 + readySize + 2);
     } else {
-      drawRich(ctx, cell.x + 8, cell.y + 6, cell.formula, 20, "#ffffff", "left");
-      setFont(ctx, 16, false);
+      drawRich(ctx, cell.x + 8, cell.y + 4, cell.formula, cell.h >= 52 ? 20 : 16, "#ffffff", "left");
+      setFont(ctx, cell.h >= 52 ? 16 : 13, false);
       ctx.fillStyle = "#ffffff";
       ctx.textAlign = "left";
-      ctx.fillText(cell.name, cell.x + 8, cell.y + 30);
+      ctx.fillText(cell.name, cell.x + 8, cell.y + (cell.h >= 52 ? 28 : 22));
     }
   }
   const focusCell = layout.cells[state.mapRow * ANIONS.length + state.mapCol];

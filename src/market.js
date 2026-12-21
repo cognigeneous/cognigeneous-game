@@ -1,20 +1,22 @@
-// Base market: sell a haul, buy three upgrades, and keep a small save.
+// Base market: sell from Base Storage, buy upgrades, and keep a small save.
 import {
   BASE_STORAGE_RANKS,
   DRILL_RANKS,
   FUEL_CELL_RANKS,
+  HOLD_RANKS,
   HULL_MAX,
   SHIELD_RANKS,
   MARKET_PRICES,
   MESSAGE_TIME,
   SAVE_KEY,
   SAVE_VERSION,
-  SILICATE_PER_BLOCK,
   SOLAR_RANKS,
 } from "./config.js";
 import { compoundByFormula } from "./data/compounds.js";
 import { displayName, prettyFormula, unitPrice } from "./bench.js";
 import { ELEMENTS, elementBySymbol, listHeld } from "./data/elements.js";
+import { depositHaul, takeFromBase, undeposited } from "./hold.js";
+import { collectSmelter, emptySmelter, smelterReady } from "./smelter.js";
 
 function say(state, text) {
   state.message = text;
@@ -47,19 +49,44 @@ export function applyRanks(state) {
   const fuel = FUEL_CELL_RANKS[state.upgrades.fuelCell];
   const storage = BASE_STORAGE_RANKS[state.upgrades.baseStorage];
   const solar = SOLAR_RANKS[state.upgrades.solar];
+  const hold = HOLD_RANKS[state.upgrades.hold || 0] || HOLD_RANKS[0];
   state.maxFuel = fuel.fuel;
   if (state.fuel > state.maxFuel) state.fuel = state.maxFuel;
   state.baseEnergyMax = storage.energy;
   if (state.baseEnergy > state.baseEnergyMax) state.baseEnergy = state.baseEnergyMax;
   state.solarRate = solar.rate;
+  state.holdCapacity = hold.kmol;
+}
+
+function readBag(raw) {
+  const out = {};
+  if (!raw || typeof raw !== "object") return out;
+  for (let i = 0; i < ELEMENTS.length; i++) {
+    const symbol = ELEMENTS[i].symbol;
+    const n = readCount(raw[symbol]);
+    if (n > 0) out[symbol] = n;
+  }
+  return out;
+}
+
+function readSmelter(raw) {
+  const s = emptySmelter();
+  if (!raw || typeof raw !== "object") return s;
+  let crude = Number(raw.crude);
+  if (!isFinite(crude) || crude < 0) crude = 0;
+  s.crude = round2(crude);
+  s.si = readCount(raw.si);
+  s.o = readCount(raw.o);
+  let t = Number(raw.t);
+  if (!isFinite(t) || t < 0) t = 0;
+  s.t = t;
+  return s;
 }
 
 export function captureSave(state) {
   return {
     version: SAVE_VERSION,
     credits: state.credits,
-    silicateBlocks: state.silicateBlocks,
-    silicateProgress: state.silicateBanked,
     discovered: Object.assign({}, state.discovered),
     upgrades: {
       fuelCell: state.upgrades.fuelCell,
@@ -67,12 +94,15 @@ export function captureSave(state) {
       solar: state.upgrades.solar,
       drill: state.upgrades.drill || 0,
       shield: state.upgrades.shield || 0,
+      hold: state.upgrades.hold || 0,
     },
     baseEnergy: state.baseEnergy,
     hull: state.hull,
     hints: state.hints || {},
     compounds: state.compounds || {},
     knownCompounds: Object.assign({}, state.knownCompounds),
+    baseHold: Object.assign({}, state.baseHold || {}),
+    smelter: Object.assign({}, state.smelter || emptySmelter()),
   };
 }
 
@@ -97,7 +127,7 @@ export function loadSave() {
     const raw = localStorage.getItem(SAVE_KEY);
     if (!raw) return null;
     const data = JSON.parse(raw);
-    if (!data || (data.version !== 1 && data.version !== SAVE_VERSION)) return null;
+    if (!data || (data.version !== 1 && data.version !== 2 && data.version !== SAVE_VERSION)) return null;
     return data;
   } catch (err) {
     return null;
@@ -117,15 +147,6 @@ function readDiscovered(raw) {
 // Puts a save onto a fresh run. fillFuel tops the pod up, used at the pad.
 export function applySave(state, data, fillFuel) {
   state.credits = readCount(data.credits);
-  state.silicateBlocks = readCount(data.silicateBlocks);
-  let progress = Number(data.silicateProgress);
-  if (!isFinite(progress) || progress < 0) progress = 0;
-  const extra = Math.floor(progress / SILICATE_PER_BLOCK + 1e-9);
-  if (extra > 0) {
-    state.silicateBlocks += extra;
-    progress -= extra * SILICATE_PER_BLOCK;
-  }
-  state.silicateBanked = round2(progress);
   state.discovered = readDiscovered(data.discovered);
   const upgrades = data.upgrades || {};
   state.upgrades = {
@@ -134,6 +155,7 @@ export function applySave(state, data, fillFuel) {
     solar: readRank(upgrades.solar, SOLAR_RANKS),
     drill: readRank(upgrades.drill, DRILL_RANKS),
     shield: readRank(upgrades.shield, SHIELD_RANKS),
+    hold: readRank(upgrades.hold, HOLD_RANKS),
   };
   const hull = Number(data.hull);
   state.hull = data.hull == null || !isFinite(hull) ? HULL_MAX : Math.max(0, Math.min(HULL_MAX, hull));
@@ -146,6 +168,17 @@ export function applySave(state, data, fillFuel) {
   if (fillFuel) state.fuel = state.maxFuel;
   state.compounds = data.version >= 2 ? readCompounds(data.compounds) : {};
   state.knownCompounds = data.version >= 2 ? readKnown(data.knownCompounds) : {};
+  if (data.version >= 3) {
+    state.baseHold = readBag(data.baseHold);
+    state.smelter = readSmelter(data.smelter);
+  } else {
+    state.baseHold = {};
+    state.smelter = emptySmelter();
+    const blocks = readCount(data.silicateBlocks);
+    let progress = Number(data.silicateProgress);
+    if (!isFinite(progress) || progress < 0) progress = 0;
+    state.smelter.crude = round2(blocks + progress);
+  }
 }
 
 function readKnown(raw) {
@@ -184,8 +217,8 @@ function oreCredits(symbol, count) {
 }
 
 function haulCredits(state) {
-  let credits = state.silicateBlocks * MARKET_PRICES.silicateBlock;
-  const held = listHeld(state.cargo);
+  let credits = 0;
+  const held = listHeld(state.baseHold || {});
   for (let i = 0; i < held.length; i++) {
     credits += oreCredits(held[i].symbol, held[i].count);
   }
@@ -196,9 +229,11 @@ function upgradeLabel(name, ranks, level, unit, field) {
   const now = ranks[level];
   const next = ranks[level + 1];
   const cap = rankCount(ranks);
+  const nowText = unit ? now[field] + " " + unit : String(now[field]);
   if (!next) {
-    return name + ", level " + level + " of " + cap + ": " + now[field] + " " + unit + ", max level";
+    return name + ", level " + level + " of " + cap + ": " + nowText + ", max level";
   }
+  const nextText = unit ? next[field] + " " + unit : String(next[field]);
   return (
     name +
     ", buy level " +
@@ -206,11 +241,9 @@ function upgradeLabel(name, ranks, level, unit, field) {
     " of " +
     cap +
     ": " +
-    now[field] +
+    nowText +
     " to " +
-    next[field] +
-    " " +
-    unit +
+    nextText +
     ", " +
     next.cost +
     " credits"
@@ -219,27 +252,29 @@ function upgradeLabel(name, ranks, level, unit, field) {
 
 export function marketRows(state) {
   const rows = [];
+  const podOre = listHeld(state.cargo || {});
+  let podKmol = 0;
+  for (let i = 0; i < podOre.length; i++) podKmol += podOre[i].count;
+  const crude = Math.round((state.silicate || 0) * 100) / 100;
+  rows.push({
+    action: "deposit",
+    label: undeposited(state)
+      ? "Deposit haul (D): " + podKmol + " kmol ore, " + crude.toFixed(2) + " crude silicate"
+      : "Deposit haul (D): nothing on the pod",
+  });
+  const smelter = state.smelter || emptySmelter();
+  rows.push({
+    action: "collect",
+    label: smelterReady(state)
+      ? "Collect smelter: " + (smelter.si || 0) + " Si, " + (smelter.o || 0) + " O"
+      : "Collect smelter (nothing ready)",
+  });
   const loot = haulCredits(state);
   rows.push({
     action: "sell-all",
-    label: loot > 0 ? "Sell all for " + loot + " credits" : "Sell all (nothing to sell)",
+    label: loot > 0 ? "Sell all Base Storage ore for " + loot + " credits" : "Sell all (nothing in Base Storage)",
   });
-  if (state.silicateBlocks > 0) {
-    const each = MARKET_PRICES.silicateBlock;
-    const total = each * state.silicateBlocks;
-    rows.push({
-      action: "sell-silicate",
-      label:
-        "Sell silicate blocks, " +
-        state.silicateBlocks +
-        " at " +
-        each +
-        " credits each, " +
-        total +
-        " credits",
-    });
-  }
-  const held = listHeld(state.cargo);
+  const held = listHeld(state.baseHold || {});
   for (let i = 0; i < held.length; i++) {
     const row = held[i];
     const each = MARKET_PRICES[row.symbol] || 0;
@@ -297,8 +332,13 @@ export function marketRows(state) {
   });
   rows.push({
     action: "upgrade",
+    upgrade: "hold",
+    label: upgradeLabel("Hold", HOLD_RANKS, state.upgrades.hold || 0, "kmol", "kmol"),
+  });
+  rows.push({
+    action: "upgrade",
     upgrade: "storage",
-    label: upgradeLabel("Base storage", BASE_STORAGE_RANKS, state.upgrades.baseStorage, "energy", "energy"),
+    label: upgradeLabel("Base energy", BASE_STORAGE_RANKS, state.upgrades.baseStorage, "energy", "energy"),
   });
   rows.push({
     action: "upgrade",
@@ -342,39 +382,25 @@ export function moveCursor(state, delta) {
 function rememberSold(state, symbol, count) {
   if (count <= 0) return;
   state.delivered[symbol] = (state.delivered[symbol] || 0) + count;
-  delete state.cargo[symbol];
+  takeFromBase(state, symbol, count);
 }
 
 function sellAll(state) {
   const credits = haulCredits(state);
   if (credits <= 0) {
-    say(state, "Nothing to sell");
+    say(state, undeposited(state) ? "Deposit the haul first. The market sells from Base Storage." : "Nothing to sell");
     return;
   }
-  const held = listHeld(state.cargo);
+  const held = listHeld(state.baseHold || {});
   for (let i = 0; i < held.length; i++) rememberSold(state, held[i].symbol, held[i].count);
-  state.silicateBlocks = 0;
   state.credits += credits;
-  say(state, "Sold everything for " + credits + " credits");
-  saveGame(state);
-}
-
-function sellSilicate(state) {
-  const count = state.silicateBlocks;
-  const credits = count * MARKET_PRICES.silicateBlock;
-  if (credits <= 0) {
-    say(state, "Nothing to sell");
-    return;
-  }
-  state.silicateBlocks = 0;
-  state.credits += credits;
-  say(state, "Sold " + count + " silicate blocks for " + credits + " credits");
+  say(state, "Sold Base Storage ore for " + credits + " credits");
   saveGame(state);
 }
 
 function sellOre(state, symbol) {
   const info = elementBySymbol(symbol);
-  const count = state.cargo[symbol] || 0;
+  const count = (state.baseHold && state.baseHold[symbol]) || 0;
   const credits = oreCredits(symbol, count);
   if (!info || credits <= 0) {
     say(state, "Nothing to sell");
@@ -430,6 +456,9 @@ function buyUpgrade(state, upgrade) {
   } else if (upgrade === "shield") {
     ranks = SHIELD_RANKS;
     level = state.upgrades.shield || 0;
+  } else if (upgrade === "hold") {
+    ranks = HOLD_RANKS;
+    level = state.upgrades.hold || 0;
   }
   const next = ranks[level + 1];
   if (!next) {
@@ -445,6 +474,7 @@ function buyUpgrade(state, upgrade) {
   else if (upgrade === "solar") state.upgrades.solar = level + 1;
   else if (upgrade === "drill") state.upgrades.drill = level + 1;
   else if (upgrade === "shield") state.upgrades.shield = level + 1;
+  else if (upgrade === "hold") state.upgrades.hold = level + 1;
   else state.upgrades.fuelCell = level + 1;
   applyRanks(state);
   say(state, "Upgrade bought. Credits: " + state.credits);
@@ -468,14 +498,31 @@ function clampCursor(state) {
   if (state.marketCursor > rows.length - 1) state.marketCursor = rows.length - 1;
 }
 
+export function marketClick(state, x, y) {
+  const hits = state.marketHits;
+  if (!hits) return null;
+  for (let i = 0; i < hits.length; i++) {
+    const hit = hits[i];
+    if (x < hit.x || y < hit.y || x >= hit.x + hit.w || y >= hit.y + hit.h) continue;
+    state.marketCursor = hit.index;
+    return activateMarket(state);
+  }
+  return null;
+}
+
 // Enter on the highlighted row. Returns "reset" when New game is confirmed.
 export function activateMarket(state) {
   const rows = marketRows(state);
   if (state.marketCursor > rows.length - 1) state.marketCursor = rows.length - 1;
   const row = rows[state.marketCursor];
   if (!row) return null;
-  if (row.action === "sell-all") sellAll(state);
-  else if (row.action === "sell-silicate") sellSilicate(state);
+  if (row.action === "deposit") {
+    depositHaul(state);
+    saveGame(state);
+  } else if (row.action === "collect") {
+    collectSmelter(state);
+    saveGame(state);
+  } else if (row.action === "sell-all") sellAll(state);
   else if (row.action === "sell-ore") sellOre(state, row.symbol);
   else if (row.action === "sell-compound") sellCompound(state, row.formula, row.correct);
   else if (row.action === "upgrade") buyUpgrade(state, row.upgrade);

@@ -1,6 +1,6 @@
 // Startup, frame loop, and the screen-reader mirror of the HUD.
 import { GAME_TITLE } from "./config.js";
-import { ELEMENTS, elementBySymbol, listHeld } from "./data/elements.js";
+import { ELEMENTS, elementBySymbol, listHeld, totalCount } from "./data/elements.js";
 import { createGame } from "./game.js";
 import { draw } from "./draw.js";
 import { marketRows } from "./market.js";
@@ -20,7 +20,7 @@ const intro =
   GAME_TITLE +
   ". Arrow keys or W A S D. Up thrusts. Left and right move and dig. Down digs. Up does not dig. " +
   "Unknown ore shows a question mark until you dig it. Land on the pad to charge. " +
-  "Press M or Enter on the pad to sell ore and buy upgrades. Press R to restart.";
+  "Press D on the pad to deposit a haul. Press M or Enter to sell from Base Storage and buy upgrades. Press R to restart.";
 
 let cssW = 1;
 let cssH = 1;
@@ -48,8 +48,7 @@ function countKey(counts, discovered) {
   return listHeld(counts)
     .map(function (row) {
       if (discovered && discovered[row.symbol]) {
-        const kilos = Math.round(row.count * row.molarMass * 100) / 100;
-        return row.symbol + " " + row.count + " kmol " + kilos.toFixed(2) + " kg";
+        return row.symbol + " " + row.count + " kmol";
       }
       return "? " + row.count + " kmol";
     })
@@ -138,7 +137,7 @@ function syncA11y(state) {
     }
   }
   if (cargo !== seen.cargo) {
-    bits.push("Hold: " + (cargo || "empty") + ".");
+    bits.push("Hold: " + (cargo || "empty") + ". " + totalCount(state.cargo) + " of " + (state.holdCapacity || 25) + " kmol.");
   }
   if (delivered !== seen.delivered) {
     bits.push("Sold from the hold: " + (delivered || "none") + ".");

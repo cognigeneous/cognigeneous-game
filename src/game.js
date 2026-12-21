@@ -32,11 +32,9 @@ import {
   UPGRADES,
   MESSAGE_TIME,
   HOLD_FULL_TOAST_GAP,
-  HOLD_CAPACITY_KG,
   SILICATE_PER_ROCK,
-  SILICATE_PER_BLOCK,
 } from "./config.js";
-import { elementBySymbol, holdMass } from "./data/elements.js";
+import { elementBySymbol } from "./data/elements.js";
 import {
   activateMarket,
   applyRanks,
@@ -44,9 +42,12 @@ import {
   captureSave,
   clearSave,
   loadSave,
+  marketClick,
   moveCursor,
   saveGame,
 } from "./market.js";
+import { depositHaul, holdHasRoom, undeposited } from "./hold.js";
+import { emptySmelter, tickSmelter } from "./smelter.js";
 import { adjustBench, makeCompound, moveBench, typeBench } from "./bench.js";
 import { moveTableFocus, openFocusedCard, tableClick } from "./table.js";
 import { ANIONS, CATIONS, mapClick } from "./cmap.js";
@@ -72,11 +73,11 @@ export function newRun() {
     baseEnergy: BASE_ENERGY_MAX,
     baseEnergyMax: BASE_ENERGY_MAX,
     cargo: {},
-    holdCapacityKg: HOLD_CAPACITY_KG,
+    holdCapacity: 25,
+    baseHold: {},
+    smelter: emptySmelter(),
     delivered: {},
     silicate: 0,
-    silicateBanked: 0,
-    silicateBlocks: 0,
     status: "playing",
     depth: 0,
     time: 0,
@@ -88,7 +89,7 @@ export function newRun() {
     // Symbols the player has identified. A later save can persist this object.
     discovered: {},
     credits: 0,
-    upgrades: { fuelCell: 0, baseStorage: 0, solar: 0, drill: 0, shield: 0 },
+    upgrades: { fuelCell: 0, baseStorage: 0, solar: 0, drill: 0, shield: 0, hold: 0 },
     hull: HULL_MAX,
     hints: {},
     flash: 0,
@@ -351,6 +352,7 @@ function hurt(state, raw) {
 function breach(state) {
   state.hull = HULL_TOW;
   state.cargo = {};
+  state.silicate = 0;
   state.player.x = spawnPlayer().x;
   state.player.y = spawnPlayer().y;
   state.player.vx = 0;
@@ -511,6 +513,8 @@ function finishDig(state, tile) {
     }
   } else if (tile.t === "dirt") {
     state.silicate = round2(state.silicate + SILICATE_PER_ROCK);
+  } else if (tile.t === "basalt") {
+    state.silicate = round2(state.silicate + SILICATE_PER_ROCK);
   }
   spray(state, dig.tx, dig.ty, tile.t, tile.el, 8, 140, tile.tier);
   tile.t = "empty";
@@ -539,7 +543,7 @@ function oreWouldOverflow(state, dir) {
   if (!tile || tile.t !== "ore") return false;
   const el = elementBySymbol(tile.el);
   if (!el) return false;
-  return holdMass(state.cargo) + el.molarMass > state.holdCapacityKg + 1e-6;
+  return !holdHasRoom(state);
 }
 
 function updateDig(state, keys, dt) {
@@ -599,19 +603,6 @@ function note(state, text) {
 
 function round2(n) {
   return Math.round(n * 100) / 100;
-}
-
-// Move carried silicate into the base, then turn each full unit into a block.
-function bankSilicate(state) {
-  if (state.silicate > 0) {
-    state.silicateBanked = round2(state.silicateBanked + state.silicate);
-    state.silicate = 0;
-  }
-  const formed = Math.floor(state.silicateBanked / SILICATE_PER_BLOCK + 1e-9);
-  if (formed < 1) return 0;
-  state.silicateBlocks += formed;
-  state.silicateBanked = round2(state.silicateBanked - formed * SILICATE_PER_BLOCK);
-  return formed;
 }
 
 // Panels always trickle in. The pad moves store energy into the pod while docked.
@@ -719,17 +710,14 @@ export function step(state, keys, dt) {
     }
   }
 
-  // Ore stays in the hold until the market sells it. Silicate banks here.
+  // Ore stays in the hold until Deposit. Crude silicate stays on the pod until then.
   // Pod fuel comes out of the base store at PAD_TRANSFER_RATE.
-  let formed = 0;
-  if (docked) formed = bankSilicate(state);
   tickEnergy(state, docked, dt);
+  tickSmelter(state, dt);
   if (docked && !state.wasDocked) {
     saveGame(state);
-    if (formed > 0) note(state, "Silicate block formed!");
+    if (undeposited(state)) note(state, "Docked. Press D to deposit haul.");
     else note(state, "Docked. M or Enter: market. B: bench.");
-  } else if (formed > 0) {
-    note(state, "Silicate block formed!");
   }
   state.docked = docked;
   state.wasDocked = docked;
@@ -772,7 +760,7 @@ function openMarket(state, keys) {
   state.marketOpen = true;
   state.marketCursor = 0;
   state.marketConfirm = false;
-  state.marketNote = "Sell ore from the hold, or buy an upgrade.";
+  state.marketNote = "Deposit ore, sell from Base Storage, or buy an upgrade.";
 }
 
 function closeMarket(state) {
@@ -975,6 +963,11 @@ export function createGame() {
     }
     if (state.marketOpen) {
       if (e.repeat) return;
+      if (name === "d") {
+        depositHaul(state);
+        saveGame(state);
+        return;
+      }
       const result = onMarketKey(state, name);
       if (result === "reset") {
         clearSave();
@@ -992,10 +985,13 @@ export function createGame() {
       !e.repeat &&
       state.status === "playing" &&
       state.docked &&
-      (name === "m" || name === "enter" || name === "b")
+      (name === "m" || name === "enter" || name === "b" || name === "d")
     ) {
       if (name === "b") openBench(state, keys);
-      else openMarket(state, keys);
+      else if (name === "d") {
+        depositHaul(state);
+        saveGame(state);
+      } else openMarket(state, keys);
       return;
     }
     setKey(keys, name, true);
@@ -1021,6 +1017,8 @@ export function createGame() {
     update(dt) {
       if (state.burstT > 0) state.burstT = Math.max(0, state.burstT - dt);
       if (state.marketOpen || state.benchOpen || state.tableOpen || state.mapOpen) {
+        tickEnergy(state, state.docked, dt);
+        tickSmelter(state, dt);
         if (state.messageT > 0) state.messageT -= dt;
         return;
       }
@@ -1029,6 +1027,15 @@ export function createGame() {
     click(x, y) {
       if (state.mapOpen) mapClick(state, x, y);
       else if (state.tableOpen) tableClick(state, x, y);
+      else if (state.marketOpen) {
+        const result = marketClick(state, x, y);
+        if (result === "reset") {
+          clearSave();
+          state = beginRun();
+          state.message = "New game. Credits and upgrades cleared.";
+          state.messageT = MESSAGE_TIME;
+        }
+      }
     },
   };
 }
