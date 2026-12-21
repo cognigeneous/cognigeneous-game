@@ -29,7 +29,17 @@ import {
 } from "./config.js";
 import { groupedBlocks, totalCount } from "./data/elements.js";
 import { marketRows } from "./market.js";
-import { benchDiagram, benchLines, chargeSummary, holdCanBench } from "./bench.js";
+import {
+  benchDiagram,
+  benchLines,
+  chargeSummary,
+  displayName,
+  holdCanBench,
+  knownRecipes,
+  recipeLine,
+  recipeMax,
+  selectedRecipe,
+} from "./bench.js";
 import { baseUsed, holdCapacity, storageBlocks, undeposited } from "./hold.js";
 import { emptySmelter, smelterStatus } from "./smelter.js";
 import { drawRich, chemWidth } from "./chemText.js";
@@ -810,7 +820,6 @@ function drawHud(ctx, state, viewW, cssH, hudW) {
   y += HUD_LINE - 2;
   ctx.fillText("Depth  " + state.depth + " m", left, y);
   y += HUD_LINE;
-  y = drawCompoundStock(ctx, state, left, y, hintTop);
 
   let cy = hintTop;
   for (let i = 0; i < hints.length; i++) {
@@ -1007,6 +1016,95 @@ function drawMarket(ctx, cssW, cssH, state) {
   state.marketHits = hits;
 }
 
+function drawBenchTabs(ctx, state, x, y, hits) {
+  const labels = ["New Compound", "Known Recipes"];
+  let tx = x;
+  for (let i = 0; i < labels.length; i++) {
+    setFont(ctx, 20, true);
+    const w = ctx.measureText(labels[i]).width + 28;
+    const selected = (state.benchTab || 0) === i;
+    ctx.fillStyle = selected ? COLOR.hudLine : "#2a2a2a";
+    ctx.fillRect(tx, y, w, 32);
+    ctx.fillStyle = selected ? "#111111" : "#ffffff";
+    ctx.fillText(labels[i], tx + 14, y + 6);
+    hits.push({ kind: "tab", tab: i, x: tx, y: y, w: w, h: 32 });
+    tx += w + 8;
+  }
+}
+
+function drawRecipeTab(ctx, state, x, y, panelW, panelH, hits) {
+  const recipes = knownRecipes(state);
+  const listW = Math.min(280, panelW * 0.32);
+  if (!recipes.length) {
+    setFont(ctx, 20, true);
+    ctx.fillStyle = "#ffffff";
+    ctx.fillText("Build and name a compound on the New Compound tab to unlock its recipe here.", x, y);
+    return y + 36;
+  }
+  const rowH = 30;
+  const room = Math.max(1, Math.floor((panelH - 220) / rowH));
+  let start = 0;
+  if (recipes.length > room) {
+    start = (state.recipeCursor || 0) - Math.floor(room / 2);
+    if (start < 0) start = 0;
+    if (start > recipes.length - room) start = recipes.length - room;
+  }
+  for (let i = start; i < recipes.length && i < start + room; i++) {
+    const selected = i === (state.recipeCursor || 0);
+    const ry = y + (i - start) * rowH;
+    hits.push({ kind: "recipe", index: i, x: x - 8, y: ry - 2, w: listW, h: rowH - 2 });
+    if (selected) {
+      ctx.fillStyle = COLOR.hudLine;
+      ctx.fillRect(x - 8, ry - 2, listW, rowH - 2);
+    }
+    drawRich(ctx, x, ry, recipes[i].formula, 20, selected ? "#111111" : "#ffffff", "left");
+  }
+
+  const compound = selectedRecipe(state);
+  const cardX = x + listW + 16;
+  let cy = y;
+  if (compound) {
+    drawRich(ctx, cardX, cy, compound.formula, 28, "#ffffff", "left");
+    cy += 36;
+    setFont(ctx, 20, true);
+    ctx.fillStyle = "#ffffff";
+    ctx.fillText(displayName(compound.name), cardX, cy);
+    cy += 28;
+    drawRich(ctx, cardX, cy, recipeLine(compound), 20, "#ffffff", "left");
+    cy += 30;
+    const bag = state.baseHold || {};
+    const symbols = Object.keys(compound.atoms);
+    for (let i = 0; i < symbols.length; i++) {
+      const symbol = symbols[i];
+      ctx.fillText(symbol + " in Base Storage: " + (bag[symbol] || 0) + " kmol", cardX, cy);
+      cy += 26;
+    }
+    const max = recipeMax(state, compound);
+    ctx.fillText("Max batch: " + max, cardX, cy);
+    cy += 34;
+    const labels = ["Make 1", "Make 5", max > 0 ? "Make Max (" + max + ")" : "Make Max"];
+    const enabled = [max >= 1, max >= 5, max >= 1];
+    let bx = cardX;
+    for (let i = 0; i < labels.length; i++) {
+      setFont(ctx, 20, true);
+      const bw = Math.max(110, ctx.measureText(labels[i]).width + 24);
+      const selected = (state.recipeAction || 0) === i;
+      const on = enabled[i];
+      ctx.fillStyle = !on ? "#3a3a3a" : selected ? COLOR.hudLine : "#1c1f28";
+      ctx.fillRect(bx, cy, bw, 34);
+      ctx.strokeStyle = selected ? COLOR.hudLine : "#888888";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(bx + 1, cy + 1, bw - 2, 32);
+      ctx.fillStyle = !on ? "#aaaaaa" : selected ? "#111111" : "#ffffff";
+      ctx.fillText(labels[i], bx + 12, cy + 7);
+      hits.push({ kind: "action", action: i, x: bx, y: cy, w: bw, h: 34 });
+      bx += bw + 10;
+    }
+    cy += 42;
+  }
+  return Math.max(y + Math.min(recipes.length, room) * rowH, cy);
+}
+
 function drawBench(ctx, cssW, cssH, state) {
   ctx.fillStyle = "rgba(12, 18, 32, 0.78)";
   ctx.fillRect(0, 0, cssW, cssH);
@@ -1016,6 +1114,7 @@ function drawBench(ctx, cssW, cssH, state) {
   const lines = benchLines(state);
   const x = Math.round((cssW - panelW) / 2);
   const y = Math.round((cssH - panelH) / 2);
+  const hits = [];
   ctx.fillStyle = COLOR.hud;
   ctx.fillRect(x, y, panelW, panelH);
   ctx.strokeStyle = COLOR.hudLine;
@@ -1028,35 +1127,40 @@ function drawBench(ctx, cssW, cssH, state) {
   ctx.textAlign = "left";
   ctx.fillText("R&D bench", x + 24, ty);
   ty += MARKET_TITLE + 8;
+  drawBenchTabs(ctx, state, x + 24, ty, hits);
+  ty += 40;
 
-  const chargeInk = "#ffffff";
-  drawRich(ctx, x + 24, ty, chargeSummary(state), MARKET_FONT, chargeInk, "left");
-  ty += MARKET_LINE;
   if (state.benchNote) {
     ctx.fillStyle = COLOR.hudLine;
-    ctx.fillRect(x + 16, ty - 4, Math.min(520, panelW - 32), MARKET_LINE);
+    ctx.fillRect(x + 16, ty - 4, Math.min(640, panelW - 32), MARKET_LINE);
     drawRich(ctx, x + 24, ty, state.benchNote, MARKET_FONT, "#111111", "left");
     ty += MARKET_LINE;
   }
-  ty += 6;
 
-  const textW = Math.min(520, panelW - 48);
-  const lineTop = ty;
-  for (let i = 0; i < lines.length; i++) {
-    const selected = i === state.benchRow;
-    const label = selected ? "Selected. " + lines[i] : lines[i];
-    if (selected) {
-      ctx.fillStyle = COLOR.hudLine;
-      ctx.fillRect(x + 16, ty - 2, textW, MARKET_LINE - 2);
+  if ((state.benchTab || 0) === 1) {
+    ty = drawRecipeTab(ctx, state, x + 24, ty + 4, panelW, panelH, hits) + 8;
+  } else {
+    const chargeInk = "#ffffff";
+    drawRich(ctx, x + 24, ty, chargeSummary(state), MARKET_FONT, chargeInk, "left");
+    ty += MARKET_LINE + 6;
+    const textW = Math.min(520, panelW - 48);
+    const lineTop = ty;
+    for (let i = 0; i < lines.length; i++) {
+      const selected = i === state.benchRow;
+      const label = selected ? "Selected. " + lines[i] : lines[i];
+      if (selected) {
+        ctx.fillStyle = COLOR.hudLine;
+        ctx.fillRect(x + 16, ty - 2, textW, MARKET_LINE - 2);
+      }
+      const ink = selected ? "#111111" : "#ffffff";
+      drawRich(ctx, x + 24, ty, label, MARKET_FONT, ink, "left");
+      ty += MARKET_LINE;
     }
-    const ink = selected ? "#111111" : "#ffffff";
-    drawRich(ctx, x + 24, ty, label, MARKET_FONT, ink, "left");
-    ty += MARKET_LINE;
+    const bondH = Math.max(80, ty - lineTop);
+    drawBonds(ctx, state, x + textW + 36, lineTop - 8, panelW - textW - 60, bondH);
+    ty += 4;
   }
-  const bondH = Math.max(80, ty - lineTop);
-  drawBonds(ctx, state, x + textW + 36, lineTop - 8, panelW - textW - 60, bondH);
 
-  ty += 4;
   setFont(ctx, 20, true);
   ctx.fillStyle = "#ffffff";
   ctx.fillText("Base Storage " + baseUsed(state) + " / " + BASE_HOLD_KMOL + " kmol", x + 24, ty);
@@ -1066,31 +1170,14 @@ function drawBench(ctx, cssW, cssH, state) {
 
   setFont(ctx, MARKET_FONT, true);
   ctx.fillStyle = "#ffffff";
-  ctx.fillText("Up or Down moves. Left or Right changes the ion or count.", x + 24, y + panelH - 48);
-  ctx.fillText("Type the name, then Enter. Esc closes.", x + 24, y + panelH - 24);
-}
-
-function drawCompoundStock(ctx, state, x, y, limit) {
-  const stock = state.compounds || {};
-  const formulas = Object.keys(stock);
-  let shown = 0;
-  for (let i = 0; i < formulas.length; i++) {
-    const pile = stock[formulas[i]];
-    const count = (pile && pile.correct ? pile.correct : 0) + (pile && pile.mislabeled ? pile.mislabeled : 0);
-    if (!count) continue;
-    if (y + 24 > limit - 40 || shown >= 3) break;
-    if (shown === 0) {
-      setFont(ctx, HUD_FONT, true);
-      ctx.fillStyle = "#ffffff";
-      ctx.textAlign = "left";
-      ctx.fillText("Compound stock", x, y);
-      y += HUD_LINE - 4;
-    }
-    drawRich(ctx, x, y, formulas[i] + " x" + count, 20, "#ffffff", "left");
-    y += 24;
-    shown += 1;
+  if ((state.benchTab || 0) === 1) {
+    ctx.fillText("Tab or 1/2 switches tabs. Up or Down picks a recipe. Left or Right picks an action.", x + 24, y + panelH - 48);
+    ctx.fillText("Enter crafts. Esc closes.", x + 24, y + panelH - 24);
+  } else {
+    ctx.fillText("Tab or 1/2 switches tabs. Up or Down moves. Left or Right changes the ion or count.", x + 24, y + panelH - 48);
+    ctx.fillText("Type the name, then Enter. Esc closes.", x + 24, y + panelH - 24);
   }
-  return y;
+  state.benchHits = hits;
 }
 
 function drawPadHint(ctx, viewW, viewH, text) {

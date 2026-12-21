@@ -47,7 +47,17 @@ import {
 } from "./market.js";
 import { depositHaul, holdHasRoom, undeposited } from "./hold.js";
 import { emptySmelter, tickSmelter } from "./smelter.js";
-import { adjustBench, makeCompound, moveBench, typeBench } from "./bench.js";
+import {
+  activateRecipe,
+  adjustBench,
+  benchClick,
+  makeCompound,
+  moveBench,
+  moveRecipe,
+  moveRecipeAction,
+  setBenchTab,
+  typeBench,
+} from "./bench.js";
 import { moveTableFocus, openFocusedCard, tableClick } from "./table.js";
 import { ANIONS, CATIONS, mapClick } from "./cmap.js";
 import {
@@ -105,6 +115,9 @@ export function newRun() {
     marketNote: "",
     compounds: {},
     benchOpen: false,
+    benchTab: 0,
+    recipeCursor: 0,
+    recipeAction: 0,
     benchRow: 0,
     benchA: 0,
     benchB: 0,
@@ -805,7 +818,9 @@ function openBench(state, keys) {
   state.thrusting = false;
   state.dig = null;
   state.benchOpen = true;
+  state.benchTab = 0;
   state.benchRow = 0;
+  state.recipeAction = 0;
   state.benchNote = "";
 }
 
@@ -887,6 +902,22 @@ function onBenchKey(state, e) {
     closeBench(state);
     return;
   }
+  if (name === "tab" || name === "1" || name === "2") {
+    if (name === "1") setBenchTab(state, 0);
+    else if (name === "2") setBenchTab(state, 1);
+    else setBenchTab(state, state.benchTab ? 0 : 1);
+    return;
+  }
+  if (state.benchTab === 1) {
+    if (name === "arrowup") moveRecipe(state, -1);
+    else if (name === "arrowdown") moveRecipe(state, 1);
+    else if (name === "arrowleft") moveRecipeAction(state, -1);
+    else if (name === "arrowright") moveRecipeAction(state, 1);
+    else if (name === "enter") {
+      if (activateRecipe(state)) saveGame(state);
+    }
+    return;
+  }
   if (name === "arrowup") {
     moveBench(state, -1);
     return;
@@ -953,7 +984,8 @@ export function createGame() {
       name === "arrowdown" ||
       name === "arrowleft" ||
       name === "arrowright" ||
-      name === " "
+      name === " " ||
+      name === "tab"
     ) {
       e.preventDefault();
     }
@@ -968,11 +1000,11 @@ export function createGame() {
       return;
     }
     if (state.benchOpen) {
-      if (state.benchRow !== 4 && name === "t") {
+      if ((state.benchTab === 1 || state.benchRow !== 4) && name === "t") {
         openTable(state, keys);
         return;
       }
-      if (state.benchRow !== 4 && name === "c") {
+      if ((state.benchTab === 1 || state.benchRow !== 4) && name === "c") {
         openMap(state, keys);
         return;
       }
@@ -1055,7 +1087,9 @@ export function createGame() {
     click(x, y) {
       if (state.mapOpen) mapClick(state, x, y);
       else if (state.tableOpen) tableClick(state, x, y);
-      else if (state.marketOpen) {
+      else if (state.benchOpen) {
+        if (benchClick(state, x, y)) saveGame(state);
+      } else if (state.marketOpen) {
         const result = marketClick(state, x, y);
         if (result === "reset") {
           clearSave();
