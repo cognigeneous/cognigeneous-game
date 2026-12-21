@@ -71,16 +71,65 @@ function drawStars(ctx, camX, camY) {
   }
 }
 
-function drawDirt(ctx, x, y, sx, sy) {
-  const shade = (x * 5 + y * 3) % 3;
-  ctx.fillStyle = shade === 0 ? COLOR.dirtA : shade === 1 ? COLOR.dirtB : COLOR.dirtC;
+function drawDirt(ctx, x, y, sx, sy, tier) {
+  const level = tier || 0;
+  ctx.fillStyle = level === 0 ? COLOR.dirtA : level === 1 ? COLOR.rockMid : COLOR.rockDeep;
   ctx.fillRect(sx + 1, sy + 1, TILE - 2, TILE - 2);
-  ctx.fillStyle = COLOR.dirtDot;
-  for (let i = 0; i < 5; i++) {
-    const hx = 4 + ((x * 3 + i * 5 + y) % 7) * 4;
-    const hy = 4 + ((y * 5 + i * 3 + x) % 7) * 4;
-    ctx.fillRect(sx + hx, sy + hy, 3, 3);
+  ctx.fillStyle = level === 2 ? "#f2f2f2" : COLOR.dirtDot;
+  if (level === 0) {
+    for (let i = 0; i < 5; i++) {
+      const hx = 4 + ((x * 3 + i * 5 + y) % 7) * 4;
+      const hy = 4 + ((y * 5 + i * 3 + x) % 7) * 4;
+      ctx.fillRect(sx + hx, sy + hy, 3, 3);
+    }
+  } else if (level === 1) {
+    for (let row = 8; row < TILE; row += 10) ctx.fillRect(sx + 4, sy + row, TILE - 8, 3);
+  } else {
+    for (let col = 6; col < TILE; col += 10) ctx.fillRect(sx + col, sy + 4, 3, TILE - 8);
   }
+}
+
+function drawBasalt(ctx, sx, sy) {
+  ctx.fillStyle = COLOR.basalt;
+  ctx.fillRect(sx + 1, sy + 1, TILE - 2, TILE - 2);
+  ctx.fillStyle = "#f2f2f2";
+  for (let i = 0; i < 4; i++) ctx.fillRect(sx + 6 + i * 8, sy + 8 + (i % 2) * 16, 4, 4);
+  ctx.strokeStyle = "#f2f2f2";
+  ctx.lineWidth = 2;
+  ctx.strokeRect(sx + 5, sy + 5, TILE - 10, TILE - 10);
+}
+
+function drawNickel(ctx, sx, sy) {
+  ctx.fillStyle = COLOR.nickel;
+  ctx.fillRect(sx + 1, sy + 1, TILE - 2, TILE - 2);
+  ctx.strokeStyle = "#ffffff";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(sx + 6, sy + 6);
+  ctx.lineTo(sx + TILE - 6, sy + TILE - 6);
+  ctx.moveTo(sx + TILE - 6, sy + 6);
+  ctx.lineTo(sx + 6, sy + TILE - 6);
+  ctx.stroke();
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(sx + TILE / 2 - 3, sy + 6, 6, 8);
+}
+
+function drawMagma(ctx, sx, sy) {
+  ctx.fillStyle = COLOR.magma;
+  ctx.fillRect(sx + 1, sy + 1, TILE - 2, TILE - 2);
+  ctx.strokeStyle = COLOR.magmaHot;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(sx + 4, sy + 12);
+  ctx.lineTo(sx + 12, sy + 8);
+  ctx.lineTo(sx + 20, sy + 14);
+  ctx.lineTo(sx + 28, sy + 8);
+  ctx.lineTo(sx + 36, sy + 12);
+  ctx.moveTo(sx + 4, sy + 26);
+  ctx.lineTo(sx + 14, sy + 22);
+  ctx.lineTo(sx + 24, sy + 28);
+  ctx.lineTo(sx + 36, sy + 22);
+  ctx.stroke();
 }
 
 function drawHard(ctx, sx, sy) {
@@ -310,8 +359,11 @@ function drawTiles(ctx, state, camX, camY, viewW, viewH) {
       if (tile.t === "empty") continue;
       const sx = x * TILE - camX;
       const sy = y * TILE - camY;
-      if (tile.t === "dirt") drawDirt(ctx, x, y, sx, sy);
+      if (tile.t === "dirt") drawDirt(ctx, x, y, sx, sy, tile.tier || 0);
       else if (tile.t === "hard") drawHard(ctx, sx, sy);
+      else if (tile.t === "basalt") drawBasalt(ctx, sx, sy);
+      else if (tile.t === "nickel") drawNickel(ctx, sx, sy);
+      else if (tile.t === "magma") drawMagma(ctx, sx, sy);
       else if (tile.t === "bedrock") drawBedrock(ctx, x, y, sx, sy);
       else if (tile.t === "base") drawBaseTile(ctx, x, y, sx, sy);
       else if (tile.t === "pad") drawPad(ctx, sx, sy);
@@ -364,6 +416,11 @@ function moteColor(mote) {
     return style ? style.fill : "#ffffff";
   }
   if (mote.kind === "hard") return "#d0d0d0";
+  if (mote.kind === "basalt") return COLOR.basalt;
+  if (mote.kind === "nickel") return COLOR.nickel;
+  if (mote.kind === "magma") return COLOR.magma;
+  if (mote.kind === "dirt" && mote.tier === 1) return COLOR.rockMid;
+  if (mote.kind === "dirt" && mote.tier === 2) return COLOR.rockDeep;
   return "#8d8d8d";
 }
 
@@ -593,6 +650,13 @@ function drawHud(ctx, state, viewW, cssH, hudW) {
   const fuelColor = fuelRatio > 0.5 ? COLOR.fuelOk : fuelRatio > 0.25 ? COLOR.fuelMid : COLOR.fuelLow;
   drawMeter(ctx, left, y, inner, fuelRatio, fuelColor);
   y += 28;
+  const hullN = Math.max(0, Math.round(state.hull || 0));
+  setFont(ctx, HUD_FONT, true);
+  ctx.fillStyle = "#ffffff";
+  ctx.fillText("Hull: " + hullN + " / " + 100, left, y);
+  y += HUD_LINE - 6;
+  drawMeter(ctx, left, y, inner, hullN / 100, COLOR.hull);
+  y += 28;
 
   const cargoG = holdMass(state.cargo);
   const capacity = state.holdCapacityKg || HOLD_CAPACITY_KG;
@@ -689,6 +753,20 @@ export function draw(ctx, cssW, cssH, dpr, state) {
   drawLabels(ctx, camX, camY);
   drawParticles(ctx, state, camX, camY);
   drawPod(ctx, state, camX, camY);
+  if (state.flash > 0) {
+    const p = state.player;
+    ctx.globalAlpha = Math.min(0.7, state.flash * 2);
+    ctx.fillStyle = "#D55E00";
+    ctx.fillRect(p.x - camX - 16, p.y - camY - 18, 32, 36);
+    ctx.globalAlpha = 1;
+  }
+  for (let i = 0; i < (state.floaters || []).length; i++) {
+    const mote = state.floaters[i];
+    setFont(ctx, 20, true);
+    ctx.fillStyle = "#D55E00";
+    ctx.textAlign = "center";
+    ctx.fillText("-" + mote.n, mote.x - camX, mote.y - camY);
+  }
   drawToast(ctx, state, viewW, viewH);
   if (state.status === "stranded") drawStranded(ctx, viewW, viewH);
   ctx.restore();
@@ -1016,7 +1094,8 @@ function drawCompoundMap(ctx, cssW, cssH, state) {
     } else if (!isKnown) {
       setFont(ctx, 16, true);
       ctx.fillStyle = "#F0E442";
-      ctx.fillText("Build at R&D Bench (B)", cell.x + 8, cell.y + 8);
+      ctx.fillText("Build at", cell.x + 6, cell.y + 6);
+      ctx.fillText("R&D Bench (B)", cell.x + 6, cell.y + 24);
     } else {
       drawRich(ctx, cell.x + 8, cell.y + 6, cell.formula, 20, "#ffffff", "left");
       setFont(ctx, 16, false);

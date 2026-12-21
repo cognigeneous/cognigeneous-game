@@ -19,7 +19,7 @@ export const ELEMENTS = [
   { symbol: "Mg", name: "Magnesium", molarMass: 24.31, depthMin: 16, depthMax: 48, chance: 0.03 },
   { symbol: "K", name: "Potassium", molarMass: 39.10, depthMin: 26, depthMax: 58, chance: 0.026 },
   { symbol: "S", name: "Sulfur", molarMass: 32.06, depthMin: 36, depthMax: 66, chance: 0.024 },
-  { symbol: "Cl", name: "Chlorine", molarMass: 35.45, depthMin: 46, depthMax: 70, chance: 0.022 },
+  { symbol: "Cl", name: "Chlorine", molarMass: 35.45, depthMin: 6, depthMax: 70, chance: 0.03 },
   { symbol: "O", name: "Oxygen", molarMass: 16.00, depthMin: 18, depthMax: 52, chance: 0.028 },
   { symbol: "Li", name: "Lithium", molarMass: 6.94, depthMin: 24, depthMax: 58, chance: 0.02 },
   { symbol: "Zn", name: "Zinc", molarMass: 65.38, depthMin: 50, depthMax: 82, chance: 0.016 },

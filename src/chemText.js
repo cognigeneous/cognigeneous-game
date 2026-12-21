@@ -44,7 +44,11 @@ export function chemWidth(ctx, text, size) {
   let width = 0;
   for (let i = 0; i < parts.length; i++) {
     ctx.font = face(pieceSize(parts[i], size), true);
-    width += ctx.measureText(parts[i].s).width;
+    if (parts[i].k === "sup" && (parts[i].s === "-" || parts[i].s === "+")) {
+      width += Math.max(9, Math.round(pieceSize(parts[i], size) * 0.72));
+    } else {
+      width += ctx.measureText(parts[i].s).width;
+    }
   }
   return width;
 }
@@ -66,8 +70,17 @@ export function drawRich(ctx, x, y, text, size, color, align) {
     let py = y;
     if (part.k === "sup") py = y - Math.round(psz * 0.28);
     else if (part.k === "sub") py = y + Math.round(size * 0.4);
-    ctx.fillText(part.s, cursor, py);
-    cursor += ctx.measureText(part.s).width;
+    if (part.k === "sup" && (part.s === "-" || part.s === "+")) {
+      const w = Math.max(9, Math.round(psz * 0.72));
+      const thick = Math.max(2, Math.round(psz * 0.16));
+      const mid = py + Math.round(psz * 0.42);
+      ctx.fillRect(cursor, mid, w, thick);
+      if (part.s === "+") ctx.fillRect(cursor + Math.round(w / 2) - thick / 2, mid - Math.round(w / 2) + thick, thick, w);
+      cursor += w;
+    } else {
+      ctx.fillText(part.s, cursor, py);
+      cursor += ctx.measureText(part.s).width;
+    }
   }
   return width;
 }
